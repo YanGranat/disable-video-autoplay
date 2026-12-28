@@ -402,6 +402,7 @@ for (const basename of ["popup", "options"]) {
     const ids = Array.from(read(`${basename}.html`).matchAll(/<input\b[^>]*type="checkbox"[^>]*id="([^"]+)"/g), (match) => match[1]);
     assert.ok(ids.length > 0);
     for (const id of ids) {
+      if (id === "currentSiteBlocking") continue; // Writes a website rule, not a global flag.
       const checked = !ui.elements.get(id).checked;
       const before = ui.writes.length;
       await ui.change(id, checked);
@@ -439,7 +440,7 @@ test("popup retains the current-site card during an active-tab refresh", async (
   const card = ui.elements.get("currentSiteCard");
   const details = ui.elements.get("currentSiteDetails");
   const host = ui.elements.get("currentSiteHost");
-  const toggle = ui.elements.get("addCurrentSiteBtn");
+  const toggle = ui.elements.get("currentSiteBlocking");
   const previousHost = host.textContent;
   ui.deferTabQueries();
   const save = ui.change("applyToTwitch", false);
@@ -452,7 +453,7 @@ test("popup retains the current-site card during an active-tab refresh", async (
   assert.equal(toggle.hidden, false);
   assert.equal(toggle.disabled, true, "the site action must wait for the current tab");
   const writesBeforeClick = ui.writes.length;
-  await ui.click("addCurrentSiteBtn");
+  await ui.change("currentSiteBlocking", false);
   assert.equal(ui.writes.length, writesBeforeClick, "a pending tab lookup must not edit the previous website");
   ui.pendingTabQueries[0]();
   await save;
@@ -492,7 +493,7 @@ test("popup current-site status ignores a superseded active-tab response", async
   await first;
   assert.equal(ui.elements.get("enabled").checked, true);
   assert.equal(ui.elements.get("currentSiteHost").textContent, latestStatus, "a stale tab lookup must not undo the newer current-site status");
-  assert.equal(ui.elements.get("addCurrentSiteBtn").disabled, false);
+  assert.equal(ui.elements.get("currentSiteBlocking").disabled, false);
 });
 
 for (const basename of ["popup", "options"]) {
@@ -509,8 +510,9 @@ for (const basename of ["popup", "options"]) {
 test("a failed current-site write leaves the popup usable", async () => {
   const ui = await createHarness("popup");
   ui.failWrites();
-  await ui.click("addCurrentSiteBtn");
-  assert.equal(ui.elements.get("addCurrentSiteBtn").disabled, false);
+  await ui.change("currentSiteBlocking", false);
+  assert.equal(ui.elements.get("currentSiteBlocking").disabled, false);
+  assert.equal(ui.elements.get("currentSiteBlocking").checked, true);
   assert.match(ui.elements.get("siteLibraryStatus").textContent, /could not/i);
 });
 
@@ -519,7 +521,7 @@ test("concurrent popup and options library additions preserve both sites", async
   const popup = await createHarness("popup", stored);
   const options = await createHarness("options", stored);
   options.elements.get("siteInput").value = "other.example";
-  await Promise.all([options.click("siteAddBtn"), popup.click("addCurrentSiteBtn")]);
+  await Promise.all([options.click("siteAddBtn"), popup.change("currentSiteBlocking", true)]);
   assert.deepEqual(stored.siteLibrary.sort(), ["example.com", "other.example"]);
 });
 
@@ -845,18 +847,46 @@ test("legacy channel settings migrate on edit without losing entries", async () 
   assert.equal("whitelist" in stored, false);
 });
 
-test("the current-site action adds membership and the row controls blocking", async () => {
+test("the current-site switch saves an exception in one change and moves the switch into the library", async () => {
   const stored = {};
   const ui = await createHarness("popup", stored);
-  await ui.click("addCurrentSiteBtn");
-  assert.deepEqual(stored.siteLibrary, ["example.com"]);
+  assert.equal(ui.elements.get("currentSiteBlocking").checked, true);
+  await ui.change("currentSiteBlocking", false);
+  assert.equal(ui.writes.length, 1);
   assert.equal(ui.elements.get("currentSiteCard").hidden, true);
-  await setSiteBlocked(ui, "example.com", false);
+  assert.equal(siteRow(ui, "example.com").querySelector('[data-action="blocking"]').checked, false);
   assert.deepEqual(stored.siteExclusions, ["example.com"]);
   assert.deepEqual(stored.siteLibrary, []);
   await setSiteBlocked(ui, "example.com", true);
   assert.deepEqual(stored.siteExclusions, []);
   assert.deepEqual(stored.siteLibrary, ["example.com"]);
+});
+
+test("the support link pre-fills only the extension version and empty fields", async () => {
+  const ui = await createHarness("popup", { debug: true, siteLibrary: ["video.example"] });
+  const issue = new URL(ui.elements.get("reportPlaybackIssue").href);
+  assert.equal(issue.origin, "https://github.com");
+  assert.match(issue.pathname, /\/issues\/new$/);
+  assert.deepEqual([...issue.searchParams.keys()], ["body"]);
+  assert.match(issue.searchParams.get("body"), /^Extension version: test\s+Website:\s+What happened:\s*$/);
+});
+
+test("a current-site switch reflects the parent rule and clears its warning when the rule disappears", async () => {
+  const stored = { siteExclusions: ["example.com"] };
+  const ui = await createHarness("popup", stored);
+  ui.setTabUrl("https://watch.example.com/");
+  ui.externalChange("debug", true);
+  await flushMicrotasks();
+  const toggle = ui.elements.get("currentSiteBlocking");
+  const status = ui.elements.get("siteLibraryStatus");
+  assert.equal(toggle.checked, false);
+  await ui.change("currentSiteBlocking", true);
+  assert.equal(toggle.checked, false);
+  assert.match(status.textContent, /example\.com/);
+  ui.externalChange("siteExclusions", []);
+  await flushMicrotasks();
+  assert.equal(toggle.checked, true);
+  assert.equal(status.textContent, "");
 });
 
 test("a later storage event wins after a pending flag write completes", async () => {

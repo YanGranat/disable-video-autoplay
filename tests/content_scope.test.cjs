@@ -166,6 +166,19 @@ function lastScopeCommand(commands) {
   return commands.filter(({ type }) => type === "ytap-arm" || type === "ytap-disarm").at(-1)?.type;
 }
 
+test("YouTube Music uses its own opt-in switch, not YouTube or global coverage", async () => {
+  const h = createHarness({ hostname: "music.youtube.com" });
+  await settle();
+  assert.equal(lastScopeCommand(h.commands), "ytap-disarm");
+  h.changeSettings({ applyToYouTube: false, applyToYouTubeMusic: true, applyToOtherSites: false });
+  await settle();
+  assert.equal(lastScopeCommand(h.commands), "ytap-arm");
+  assert.equal(h.commands.filter(item => item.type === "ytap-config").at(-1).detail.applyToYouTubeMusic, true);
+  h.changeSettings({ enabled: false });
+  await settle();
+  assert.equal(lastScopeCommand(h.commands), "ytap-disarm");
+});
+
 function deferred() {
   let resolve;
   const promise = new Promise((done) => { resolve = done; });

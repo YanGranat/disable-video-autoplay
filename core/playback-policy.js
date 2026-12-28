@@ -15,6 +15,9 @@ const YTAPPlaybackPolicy = (() => {
       armed: !!config.applyToOtherSites, reason: "other-site",
     };
     if (page.embedded && config.embeddingSiteExcluded) return { armed: false, reason: "site-exception" };
+    if (page.platform === "youtube-music") return {
+      armed: !!config.applyToYouTubeMusic, reason: "youtube-music",
+    };
     if (page.platform === "twitch") return {
       armed: !!config.applyToTwitch, reason: "twitch",
     };

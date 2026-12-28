@@ -1,6 +1,6 @@
 # Privacy Policy (Disable video autoplay)
 
-Last updated: 2026-12-05
+Last updated: 2026-12-28
 
 ## Summary
 
@@ -14,6 +14,7 @@ The extension stores only user settings using Chrome's built-in storage:
 
 - `enabled`
 - `applyToYouTube`
+- `applyToYouTubeMusic`
 - `applyToEmbedded`
 - `applyToMobile`
 - `applyToShorts`
@@ -42,11 +43,15 @@ If Chrome Sync is enabled in your browser, these settings may be synced by Chrom
 
 The extension uses the current page URL, video and playlist identity, player and channel metadata, playback state, and relevant pointer or keyboard actions to decide whether to block autoplay or allow a manual playback request. It also observes tab visibility when the related setting is enabled. This information is used for playback controls, not for building browsing-history records or activity profiles.
 
+For click-to-load YouTube players, the extension checks whether the user selected that video in the same tab. Its service worker reads the embedded player URL and passes only the video ID to the extension in the top-level page. It does not save the ID or send it outside the browser.
+
 When the popup is open, the extension reads the active tab URL to identify the current website or YouTube channel. It does not save visited URLs as a history. A hostname is saved only when the user adds a website rule.
 
 The extension does not read browser cookies or use the browser history API. Page URLs, page content, playback information, and interaction events are not sent to the developer, advertisers, or analytics services.
 
 ## Network requests
+
+Choosing “Video not playing?” opens a GitHub issue form with the extension version in the URL. The extension does not include the current website, settings, or logs. Only the user can submit the report.
 
 When the user submits a legacy YouTube channel URL (`/c/` or `/user/`), the popup requests that public channel page from YouTube to resolve its current handle or channel ID. This request omits cookies and the referrer. It happens only for that explicit action, not while browsing. Modern handles and channel IDs do not require a network request.
 

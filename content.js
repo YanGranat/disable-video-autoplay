@@ -1,4 +1,4 @@
-/* global YTAPSettings, YTAPSiteRules, YTAPSettingsStore, YTAPDiagnostics, YTAPPlaybackPolicy, YTAPPageContext */
+/* global YTAPSettings, YTAPSiteRules, YTAPSettingsStore, YTAPDiagnostics, YTAPPlaybackPolicy, YTAPPageContext, YTAPSiteContext */
 const { contentDefaults: DEFAULTS, normalizeChannel } = YTAPSettings;
 const { normalizeSite, siteMatchesHostname } = YTAPSiteRules;
 const { sanitizeDebugString, sanitizeDebugArgs } = YTAPDiagnostics;
@@ -45,7 +45,7 @@ function flow(step, ...detail) {
 
 const pageContext = YTAPPageContext.create({ location, document, window });
 const {
-  getSiteScopeHostname, isMobileHost, isYouTubeHost, isTwitchHost, isKickHost,
+  getSiteScopeHostname, isMobileHost, isYouTubeHost, isDedicatedSpaHost,
   isTwitchKickHost, isOtherSite, isWatchPage, isShortsPage, isEmbedPage, isVideoPage,
   isChannelPage, isEmbeddedContext, isPlaylistWatch, currentNavKey,
   currentDocumentVideoId: currentYouTubeVideoId,
@@ -264,8 +264,49 @@ function waitForChannel(navId, maxAttempts = 25, intervalMs = 250) {
   });
 }
 
-// Popup → content script messaging
+// A click-to-load player creates the frame after the trusted input, so the
+// frame itself cannot observe it. Match the exact new player, not a time window
+// in which every embedded video would be allowed to start.
+let posterClick = null;
+if (window === window.top && isOtherSite()) {
+  window.addEventListener("click", event => {
+    if (!event.isTrusted) return;
+    posterClick = null;
+    if (!settings.enabled || !settings.applyToEmbedded || !settings.applyToYouTube
+      || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const path = event.composedPath();
+    const owner = path.find(node => node.tagName === "LITE-YOUTUBE");
+    if (!owner || owner.querySelector("iframe")) return;
+    const control = path.find(node => node.matches?.("a, button, input, select, textarea, [role=button]"));
+    if (control && !control.matches(".lty-playbtn")) return;
+    const click = { owner, videoId: owner.getAttribute("videoid"), route: location.href, at: Date.now() };
+    posterClick = click;
+    setTimeout(() => { if (posterClick === click) posterClick = null; }, 10000);
+  }, true);
+}
+
+function consumePosterClick(videoId) {
+  const click = posterClick;
+  if (!click || click.videoId !== videoId) return false;
+  posterClick = null;
+  if (Date.now() - click.at > 10000 || click.route !== location.href || !click.owner.isConnected) return false;
+  const matches = Array.from(document.querySelectorAll("iframe[src]"))
+    .filter(frame => YTAPSiteContext.autoplayEmbedId(frame.src) === videoId);
+  return matches.length === 1 && click.owner.contains(matches[0]);
+}
+
+async function checkInitialEmbed() {
+  if (window === window.top || !isYouTubeHost() || !YTAPSiteContext.autoplayEmbedId(location.href)) return false;
+  try {
+    return await chrome.runtime.sendMessage({ type: "YTAP_CHECK_EMBED" }) === true;
+  } catch { return false; }
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === "YTAP_POSTER_CLICK") {
+    sendResponse(consumePosterClick(msg.videoId));
+    return;
+  }
   if (!msg || msg.type !== "YTAP_GET_CHANNEL") return;
 
   (async () => {
@@ -302,6 +343,7 @@ async function onNavigate(source) {
   const navId = navigationId;
   flow("onNavigate start", `source=${source}`, { navId, source, navKey });
 
+  const manualEmbed = source === "immediate" && isEmbedPage() && await checkInitialEmbed();
   const loadedSettings = await loadSettings();
   if (contextInvalidated || navId !== navigationId) {
     flow("onNavigate ABORTED (superseded while loading settings)", { navId, currentNavigationId: navigationId, source, navKey });
@@ -338,6 +380,10 @@ async function onNavigate(source) {
     config,
     pageContext.coverageFacts(manualPlaylistRoute)
   );
+  if (manualEmbed) {
+    sendDisarm();
+    return;
+  }
   if (!coverage.armed) {
     flow("onNavigate → sendDisarm", coverage.reason);
     if (coverage.reason === "playlist-auto-next") {
@@ -346,9 +392,9 @@ async function onNavigate(source) {
     sendDisarm();
     return;
   }
-  if (isOtherSite() || isTwitchKickHost()) {
+  if (!isYouTubeHost()) {
     sendArm();
-    log(isOtherSite() ? "Other site: autoplay block armed" : "Twitch/Kick: autoplay block armed");
+    log("Autoplay block armed", coverage.reason);
     return;
   }
   if (isPlaylistWatch() && !settings.applyToPlaylists) {
@@ -477,7 +523,7 @@ const URL_POLL_MS = 800;
 // Poll only dedicated SPA documents. MAIN also validates the route synchronously
 // in play()/playing, so this interval updates settings/logs rather than carrying
 // correctness on its own.
-if (isYouTubeHost() || isTwitchHost() || isKickHost()) {
+if (isDedicatedSpaHost()) {
   urlPollTimer = setInterval(() => {
     if (location.href !== lastUrl) {
       log("URL changed (poll)", { from: lastUrl, to: location.href });

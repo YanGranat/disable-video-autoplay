@@ -78,6 +78,9 @@
     .toggle-label {
       font-size: 13px;
     }
+    .toggle-label[for="applyToYouTubeMusic"] {
+      text-wrap: pretty;
+    }
 
     .dropdown {
       position: relative;
@@ -290,22 +293,29 @@
 
     .current-site-card {
       margin-top: 10px;
-      padding: 10px 10px 6px;
+      padding: 8px 10px;
       border: 1px solid var(--border);
       border-radius: var(--radius);
       background: rgba(22,33,62,0.65);
     }
     .current-site-host {
       display: block;
-      overflow: hidden;
+      overflow-wrap: anywhere;
       color: var(--text);
       font-size: 12px;
       font-weight: 600;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
-    .current-site-card .btn-secondary {
-      min-height: 44px;
+    .current-site-card .toggle-row {
+      padding: 0;
+    }
+    .current-site-card .section-title {
+      margin-bottom: 2px;
+    }
+    .current-site-label {
+      display: block;
+      color: var(--text-dim);
+      font-size: 12px;
+      text-wrap: balance;
     }
     [hidden] { display: none !important; }
 
@@ -385,13 +395,17 @@
 
     .footer {
       display: flex;
+      flex-wrap: wrap;
+      gap: 0 8px;
+      justify-content: space-between;
       padding: 4px 16px;
-      font-size: 10px;
+      font-size: 11px;
       color: var(--text-dim);
     }
     .footer-link {
       display: flex;
-      width: 100%;
+      flex: 1 0 auto;
+      max-width: 100%;
       min-height: 32px;
       align-items: center;
       justify-content: center;
@@ -537,6 +551,14 @@
   <div class="section">
     <h2 class="section-title" data-i18n="platformsTitle">Other platforms</h2>
     <div class="toggle-row">
+      <label class="toggle-label" for="applyToYouTubeMusic" data-i18n="applyToYouTubeMusicLabel">Disable autoplay on YouTube Music</label>
+      <label class="switch">
+        <input type="checkbox" id="applyToYouTubeMusic" aria-describedby="applyToYouTubeMusicError" data-i18n-aria-label="applyToYouTubeMusicLabel" disabled />
+        <span class="slider"></span>
+      </label>
+      <p class="action-error" id="applyToYouTubeMusicError" role="alert" hidden></p>
+    </div>
+    <div class="toggle-row">
       <label class="toggle-label" for="applyToTwitch" data-i18n="applyToTwitchLabel">Disable autoplay on Twitch</label>
       <label class="switch">
         <input type="checkbox" id="applyToTwitch" aria-describedby="applyToTwitchError" data-i18n-aria-label="applyToTwitchLabel" disabled />
@@ -564,12 +586,18 @@
       </label>
       <p class="action-error" id="applyToOtherSitesError" role="alert" hidden></p>
     </div>
-    <p class="visually-hidden" id="siteDefaultHelp" data-i18n="siteDefaultHelp">When off, only websites with blocking enabled in your library are covered. YouTube, Twitch, and Kick use their own switches.</p>
+    <p class="visually-hidden" id="siteDefaultHelp" data-i18n="siteDefaultHelp">When off, only websites with blocking enabled in your library are covered. YouTube, YouTube Music, Twitch, and Kick use their own switches.</p>
     <div class="current-site-card" id="currentSiteCard" hidden>
       <h3 class="section-title" id="currentSiteTitle" data-i18n="currentSiteTitle">Current site</h3>
-      <div id="currentSiteDetails">
-        <span class="current-site-host" id="currentSiteHost">...</span>
-        <button class="btn-secondary" id="addCurrentSiteBtn" type="button" disabled></button>
+      <div class="toggle-row" id="currentSiteDetails">
+        <label class="toggle-label" for="currentSiteBlocking">
+          <span class="current-site-host" id="currentSiteHost"></span>
+          <span class="current-site-label" data-i18n="currentSiteBlockingLabel">Block video autoplay</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="currentSiteBlocking" aria-describedby="siteLibraryStatus" data-i18n-aria-label="currentSiteBlockingLabel" disabled />
+          <span class="slider"></span>
+        </label>
       </div>
     </div>
     <div class="site-manager">
@@ -587,6 +615,7 @@
 
   <div class="footer">
     <button class="footer-link" id="openOptions" type="button" data-i18n="advancedLink">Advanced settings</button>
+    <a class="footer-link" id="reportPlaybackIssue" target="_blank" rel="noopener noreferrer" data-i18n="reportPlaybackIssue" data-i18n-title="reportPlaybackIssueTitle">Video not playing?</a>
   </div>
 
   </main>

@@ -4,6 +4,7 @@ const YTAPSiteContext = (() => {
     return host === domain || host.endsWith(`.${domain}`);
   }
   function platform(host) {
+    if (host === "music.youtube.com") return "youtube-music";
     if (matchesHostname(host, "youtube.com") || matchesHostname(host, "youtube-nocookie.com")) return "youtube";
     if (matchesHostname(host, "twitch.tv")) return "twitch";
     if (matchesHostname(host, "kick.com")) return "kick";
@@ -17,5 +18,13 @@ const YTAPSiteContext = (() => {
       return pathname + search;
     }
   }
-  return Object.freeze({ matchesHostname, platform, watchIdentity });
+  function autoplayEmbedId(url) {
+    try {
+      const target = new URL(url);
+      if (!/^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com$/.test(target.origin)
+        || target.searchParams.get("autoplay") !== "1") return "";
+      return /^\/embed\/([\w-]{11})\/?$/.exec(target.pathname)?.[1] || "";
+    } catch { return ""; }
+  }
+  return Object.freeze({ matchesHostname, platform, watchIdentity, autoplayEmbedId });
 })();

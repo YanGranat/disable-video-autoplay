@@ -89,6 +89,19 @@ test("installed extension preserves media and settings contracts in Chromium", {
       });
     }
 
+    await t.test("only new installs initialize the stream switches, with Music opted out", async () => {
+      const settings = await worker.evaluate(async () => {
+        const keys = ["applyToTwitch", "applyToKick", "applyToYouTubeMusic"];
+        for (let i = 0; i < 50; i++) {
+          const values = await chrome.storage.sync.get(keys);
+          if (values.applyToTwitch && values.applyToKick) return values;
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        return chrome.storage.sync.get(keys);
+      });
+      assert.deepEqual(settings, { applyToTwitch: true, applyToKick: true });
+    });
+
     await t.test("autoplay stays paused and one real Play starts the same video", async () => {
       await prepare();
       await page.evaluate(() => document.getElementById("media").play().catch(() => {}));
@@ -98,6 +111,35 @@ test("installed extension preserves media and settings contracts in Chromium", {
       assert.equal(await page.locator("video").evaluate(video => video.paused), true);
       await page.locator("#play").click();
       await page.waitForFunction(() => !document.getElementById("media").paused);
+    });
+
+    await t.test("an icon button, an open shadow player and a synchronous keyboard shortcut can start playback", async () => {
+      for (const kind of ["icon", "shadow", "shortcut"]) {
+        await prepare();
+        await page.evaluate(kind => {
+          const media = document.getElementById("media");
+          const control = document.getElementById("play");
+          const owner = media.parentElement;
+          window.video = media;
+          control.id = "toggle";
+          if (kind === "shadow") {
+            const host = document.createElement("div");
+            document.body.append(host);
+            host.attachShadow({ mode: "open" }).append(media, control);
+          } else if (kind === "icon") {
+            owner.style.cssText = "position:relative;width:320px;height:180px";
+            control.innerHTML = '<svg width="24" height="24"><rect width="24" height="24"/></svg>';
+            control.style.cssText = "position:absolute;top:60px;left:140px";
+          } else {
+            document.onkeydown = e => { if (e.key === " ") media.play().catch(() => {}); };
+          }
+        }, kind);
+        await page.evaluate(() => window.video.play().catch(() => {}));
+        assert.equal(await page.evaluate(() => window.video.paused), true, kind);
+        if (kind === "shortcut") await page.keyboard.press("Space");
+        else await page.locator("#toggle").click();
+        assert.equal(await page.evaluate(() => window.video.paused), false, kind);
+      }
     });
 
     await t.test("an unlabelled embedded controller delegates Play and Pause without broadening autoplay", async () => {
@@ -227,6 +269,42 @@ test("installed extension preserves media and settings contracts in Chromium", {
       await frame.waitForFunction(() => !document.getElementById("media").paused);
     });
 
+    await t.test("a click-to-load poster authorizes only its own new YouTube frame", async () => {
+      await prepare();
+      const bytes = await page.locator("video").evaluate(async v => [...new Uint8Array(await (await fetch(v.currentSrc)).arrayBuffer())]);
+      const embed = "https://www.youtube-nocookie.com/embed/";
+      await context.route(embed + "**", route => {
+        if (route.request().url().endsWith("?clip")) return route.fulfill({ contentType: "video/webm", body: Buffer.from(bytes) });
+        return route.fulfill({ contentType: "text/html", body: `<!doctype html>
+          <video class="html5-main-video" src="?clip" muted loop></video>
+          <script>document.querySelector("video").play().catch(() => {}).finally(() => { window.done = true; });</script>` });
+      });
+      try {
+        await page.evaluate(embed => {
+          document.body.innerHTML = '<lite-youtube videoid="example1234"><button class="lty-playbtn">Play</button></lite-youtube>';
+          const owner = document.querySelector("lite-youtube");
+          owner.onclick = () => {
+            for (const id of ["another1234", "example1234"]) {
+              const frame = document.createElement("iframe");
+              frame.src = embed + id + "?autoplay=1";
+              (id === "example1234" ? owner : document.body).append(frame);
+            }
+          };
+        }, embed);
+        await page.locator("lite-youtube button").click();
+        await page.waitForFunction(() => document.querySelectorAll("iframe").length === 2);
+        for (const name of ["example1234", "another1234"]) {
+          const video = page.frameLocator(`iframe[src*="${name}"]`).locator("video");
+          await video.waitFor();
+          const frame = await (await video.elementHandle()).ownerFrame();
+          await frame.waitForFunction(() => window.done);
+          assert.equal(await video.evaluate(v => v.paused), name !== "example1234", name);
+        }
+      } finally {
+        await context.unroute(embed + "**");
+      }
+    });
+
     await t.test("the saved top-level exception follows dedicated players across real frame origins", async () => {
       await prepare();
       const bytes = await page.locator("video").evaluate(async video => [...new Uint8Array(await (await fetch(video.currentSrc)).arrayBuffer())]);
@@ -329,6 +407,28 @@ test("installed extension preserves media and settings contracts in Chromium", {
       }
     });
 
+    await t.test("the Music switch controls its own player independently of YouTube", async () => {
+      const pattern = "https://music.youtube.com/**";
+      await context.route(pattern, route => route.fulfill({ contentType: "text/html", body: `<!doctype html>
+        <video id="media" loop muted></video>
+        <ytmusic-player-bar><button id="play">Start</button></ytmusic-player-bar>` }));
+      try {
+        await prepare("https://music.youtube.com/watch?v=first");
+        await page.evaluate(() => document.getElementById("media").play());
+        assert.equal(await page.locator("video").evaluate(video => video.paused), false);
+        await worker.evaluate(() => chrome.storage.sync.set({ applyToYouTube: false, applyToYouTubeMusic: true }));
+        await prepare("https://music.youtube.com/watch?v=next");
+        await page.evaluate(() => document.getElementById("media").play().catch(() => {}));
+        assert.equal(await page.locator("video").evaluate(video => video.paused), true);
+        await page.locator("#play").evaluate(control => { control.id = "play-pause-button"; });
+        await page.locator("#play-pause-button").click();
+        await page.waitForFunction(() => !document.getElementById("media").paused);
+      } finally {
+        await context.unroute(pattern);
+        await worker.evaluate(() => chrome.storage.sync.set({ applyToYouTube: true, applyToYouTubeMusic: false }));
+      }
+    });
+
     await t.test("Twitch audio controls preserve autoplay blocking and manual pause", async () => {
       const pattern = "https://www.twitch.tv/**";
       await context.route(pattern, route => route.fulfill({ contentType: "text/html", body: `<!doctype html>
@@ -364,6 +464,13 @@ test("installed extension preserves media and settings contracts in Chromium", {
         assert.deepEqual(await snapshot(), [true, false, 0, 0]);
         await page.locator("#play").click();
         await page.waitForFunction(() => document.getElementById("media").currentTime > 0);
+        assert.deepEqual(await snapshot(), [false, false, 2, 1]);
+        await page.evaluate(() => {
+          history.pushState({}, "", "/directory");
+          document.getElementById("media").currentTime = 0;
+        });
+        await page.waitForFunction(() => document.getElementById("media").currentTime > 0);
+        await page.waitForTimeout(350);
         assert.deepEqual(await snapshot(), [false, false, 2, 1]);
         await page.locator("#play").click();
         await page.locator("#sound").press("Space");

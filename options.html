@@ -359,7 +359,7 @@
         <div class="row">
           <div class="left">
             <label class="label" for="applyToYouTube" data-i18n="optYouTube">Disable autoplay on YouTube</label>
-            <div class="desc" id="applyToYouTubeDescription" data-i18n="optYouTubeDesc">Master switch for YouTube sites.</div>
+            <div class="desc" id="applyToYouTubeDescription" data-i18n="optYouTubeDesc">Controls the YouTube settings below. YouTube Music has its own switch.</div>
           </div>
           <label class="switch">
             <input type="checkbox" id="applyToYouTube" aria-describedby="applyToYouTubeDescription applyToYouTubeError" data-i18n-aria-label="optYouTube" disabled />
@@ -440,6 +440,17 @@
         <h2 class="group-title" id="platformsHeading" data-i18n="groupPlatforms">Other platforms</h2>
         <div class="row">
           <div class="left">
+            <label class="label" for="applyToYouTubeMusic" data-i18n="optYouTubeMusic">Disable autoplay on YouTube Music</label>
+            <div class="desc" id="applyToYouTubeMusicDescription" data-i18n="optYouTubeMusicDesc">Applies to music.youtube.com independently of the YouTube switch.</div>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="applyToYouTubeMusic" aria-describedby="applyToYouTubeMusicDescription applyToYouTubeMusicError" data-i18n-aria-label="optYouTubeMusic" disabled />
+            <span class="slider"></span>
+          </label>
+          <p class="action-error" id="applyToYouTubeMusicError" role="alert" hidden></p>
+        </div>
+        <div class="row">
+          <div class="left">
             <label class="label" for="applyToTwitch" data-i18n="optTwitch">Disable autoplay on Twitch</label>
             <div class="desc" id="applyToTwitchDescription" data-i18n="optTwitchDesc">Also block autoplay on twitch.tv.</div>
           </div>
@@ -468,7 +479,7 @@
         <div class="row">
           <div class="left">
             <label class="label" for="applyToOtherSites" data-i18n="optOtherSites">Block video autoplay on all other websites</label>
-            <div class="desc" id="applyToOtherSitesDescription" data-i18n="siteDefaultHelp">When off, only websites with blocking enabled in your library are covered. YouTube, Twitch, and Kick use their own switches.</div>
+            <div class="desc" id="applyToOtherSitesDescription" data-i18n="siteDefaultHelp">When off, only websites with blocking enabled in your library are covered. YouTube, YouTube Music, Twitch, and Kick use their own switches.</div>
           </div>
           <label class="switch">
             <input type="checkbox" id="applyToOtherSites" aria-describedby="applyToOtherSitesDescription applyToOtherSitesError" data-i18n-aria-label="optOtherSites" disabled />

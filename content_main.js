@@ -142,6 +142,7 @@
   const tracedVideos = new WeakSet();
   const guardedVideos = new WeakSet();
   const userAllowedVideoRoutes = new WeakMap();
+  const activeSources = new WeakMap();
   const videoPlayAttemptCounts = new WeakMap();
   const autoplayInterventionRoutes = new WeakMap();
   const mediaDebugIds = new WeakMap();
@@ -379,15 +380,28 @@
     return new DOMException("Autoplay is blocked until the user starts playback.", "NotAllowedError");
   }
 
+  // A seek can fire another playing event after an SPA URL change. Carry
+  // uninterrupted playback, never a grant to start a new video on that page.
+  function continuesActiveSource(video, scope) {
+    const active = activeSources.get(video);
+    if (!active) return false;
+    if (video.paused || video.ended || video.isConnected === false
+      || active.currentSrc !== video.currentSrc || active.src !== video.src
+      || active.srcObject !== video.srcObject || scope.generation > active.generation + 1
+      || (isTwitchHost() && !/^\/(directory|browse)(\/|$)/.test(pageContext.getRuntimeLocation().pathname))) {
+      activeSources.delete(video);
+      return false;
+    }
+    active.generation = scope.generation;
+    return true;
+  }
+
   function isUserAllowedVideo(video) {
     if (!video) return false;
-    if (isOtherSite()) {
-      const mediaScope = syncMediaRouteScope("user-allow-check");
-      const allowedScope = userAllowedVideoRoutes.get(video);
-      return allowedScope?.routeKey === mediaScope.routeKey
-        && allowedScope?.generation === mediaScope.generation;
-    }
-    return state.userStarted && state.userStartedRouteKey === currentRouteKey();
+    if (!isOtherSite() && state.userStarted && state.userStartedRouteKey === currentRouteKey()) return true;
+    if (!isOtherSite() && !isTwitchHost()) return false;
+    const scope = syncMediaRouteScope("user-allow-check");
+    return userAllowedVideoRoutes.get(video) === scope || continuesActiveSource(video, scope);
   }
 
   function markUserStarted(video, reason) {
@@ -396,11 +410,8 @@
     }
     const mediaScope = syncMediaRouteScope("mark-user-started");
     visibilityPlayback.markManual(video, mediaScope);
+    if (isOtherSite() || isTwitchHost()) userAllowedVideoRoutes.set(video, mediaScope);
     if (isOtherSite()) {
-      userAllowedVideoRoutes.set(video, {
-        routeKey: mediaScope.routeKey,
-        generation: mediaScope.generation,
-      });
       flow("user allowed video", { reason, routeKey: mediaScope.routeKey, generation: mediaScope.generation });
       return;
     }
@@ -913,13 +924,23 @@
 
     video.addEventListener(
       "playing",
-      () => enforcePlaybackGuard("playing-event"),
+      () => {
+        enforcePlaybackGuard("playing-event");
+        if (!video.paused && video.currentSrc && userAllowedVideoRoutes.get(video) === mediaRouteScope) {
+          activeSources.set(video, {
+            generation: mediaRouteScope.generation,
+            currentSrc: video.currentSrc, src: video.src, srcObject: video.srcObject,
+          });
+        }
+      },
       true
     );
+    video.addEventListener("pause", () => activeSources.delete(video), true);
 
     video.addEventListener(
       "emptied",
       () => {
+        activeSources.delete(video);
         if (pausedYouTubeVideoCarryover.video === video) {
           // YouTube may reuse this exact <video> during navigation and reset
           // its MediaSource. `emptied` is a lifecycle event, not user intent,
@@ -1392,7 +1413,7 @@
     // explicit intent may use an ancestor to find a sibling video; a page-wide
     // container holding one video does not turn ordinary links into Play.
     for (const node of isGenericPlayControlPath(path) ? path : []) {
-      if (!node || node.nodeType !== 1 || typeof node.querySelectorAll !== "function") continue;
+      if (!node || (node.nodeType !== 1 && !node.host) || typeof node.querySelectorAll !== "function") continue;
       if (node.tagName === "BODY" || node.tagName === "HTML") break;
       const candidates = Array.from(node.querySelectorAll("video")).filter((video) => {
         if (isUnmanagedVideo(video)) return false;
@@ -1631,8 +1652,15 @@
 
   function rememberGenericControllerInput(e, path, kind) {
     genericControllerInput = null;
-    if (!state.armed || !cfg.settingsReady || !isOtherSite()
-      || !isPrimaryUnmodifiedNavigationEvent(e, kind)) return false;
+    if (!state.armed || !cfg.settingsReady || !isOtherSite()) return false;
+    if (kind === "keydown") {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey
+        || (e.target !== document.body && e.target !== document.documentElement)) return false;
+      const scope = syncMediaRouteScope("keyboard-input");
+      genericControllerInput = { scope, at: nowMs(), event: e, keyboard: true };
+      return true;
+    }
+    if (!isPrimaryUnmodifiedNavigationEvent(e, kind)) return false;
     const target = genericControllerTarget(e, path);
     if (!target || !isMainVideo(target.video)) return false;
     const scope = syncMediaRouteScope("controller-input");
@@ -1643,11 +1671,17 @@
 
   function consumeGenericControllerInput(video, now) {
     const input = genericControllerInput;
-    if (!input || input.video !== video) return false;
+    if (!input || (!input.keyboard && input.video !== video)) return false;
     genericControllerInput = null;
     const age = now - input.at;
-    return state.armed && input.scope === mediaRouteScope && input.scope.routeKey === currentRouteKey()
-      && age >= 0 && age < MS_CLICK_IN_PLAYER_ALLOW_PLAY
+    if (!state.armed || input.scope !== mediaRouteScope || input.scope.routeKey !== currentRouteKey()
+      || age < 0 || age >= MS_CLICK_IN_PLAYER_ALLOW_PLAY) return false;
+    if (input.event && !(input.event.eventPhase > 0)) return false;
+    if (input.keyboard) {
+      const videos = document.querySelectorAll("video");
+      return videos.length === 1 && videos[0] === video && video.getBoundingClientRect().width > 0;
+    }
+    return (!input.event || (input.event.currentTarget?.nodeType === 1 && input.control.contains(input.event.currentTarget)))
       && input.owner.contains(video) && input.owner.contains(input.control);
   }
 

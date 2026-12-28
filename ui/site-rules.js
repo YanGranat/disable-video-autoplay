@@ -24,6 +24,9 @@ function createSiteRulesView({ translate, reload, safeAction }) {
 
   function render(data) {
     settings = data;
+    if (validation?.key === "siteParentException" && !normalizeSiteLibrary(data.siteExclusions).includes(validation.args[0])) {
+      clearValidation();
+    }
     const nextLanguage = document.documentElement.lang;
     if (language !== nextLanguage) {
       language = nextLanguage;
@@ -95,13 +98,13 @@ function createSiteRulesView({ translate, reload, safeAction }) {
   }
   function setAdding(value) {
     pendingAdd = value;
-    for (const id of ["siteAddBtn", "addCurrentSiteBtn"]) $(id)?.setAttribute("aria-busy", String(value));
+    $("siteAddBtn").setAttribute("aria-busy", String(value));
     applySettingsAvailability(settings);
   }
 
-  async function addSite(raw = input.value, fromInput = true) {
+  async function addSite() {
     if (pendingAdd || settings.enabled === false) return;
-    const site = normalizeSite(raw);
+    const site = normalizeSite(input.value);
     if (!site) return invalid("siteLibraryInvalid");
     if (isDedicatedSite(site)) return invalid("siteLibraryDedicated");
     setAdding(true);
@@ -114,7 +117,7 @@ function createSiteRulesView({ translate, reload, safeAction }) {
         return setSiteBlocking(data, site, !inheritedException);
       });
       if (next === null) { status(t("siteRuleDuplicate")); return; }
-      if (fromInput && normalizeSite(input.value) === site) input.value = "";
+      if (normalizeSite(input.value) === site) input.value = "";
       clearUndo();
       $("siteFilter").value = "";
       await reload();
@@ -125,15 +128,25 @@ function createSiteRulesView({ translate, reload, safeAction }) {
     } finally { setAdding(false); }
   }
 
-  async function setBlocked(site, blocked) {
+  async function setBlocked(site, blocked, allowCreate = false) {
     if (settings.enabled === false) return;
     if (pendingRules.has(site)) { render(settings); return; }
+    const filter = $("siteFilter").value;
     pendingRules.set(site, blocked);
     render(settings);
     try {
-      const next = await YTAPSettingsStore.updateSites(data => entries(data).includes(site) ? setSiteBlocking(data, site, blocked) : null);
-      if (next !== null) clearUndo();
-      if (!validation) status("");
+      const next = await YTAPSettingsStore.updateSites(data => {
+        if (data.enabled === false || (!allowCreate && !entries(data).includes(site))) return null;
+        return setSiteBlocking(data, site, blocked);
+      });
+      if (next !== null) {
+        clearUndo();
+        if (allowCreate && $("siteFilter").value === filter) $("siteFilter").value = "";
+        if (input.getAttribute("aria-invalid") !== "true") {
+          validation = null;
+          status(allowCreate ? t("siteLibraryAdded", site) : "");
+        }
+      }
     } catch (error) {
       if (error.code !== "SITE_PARENT_EXCEPTION") throw error;
       validation = { key: "siteParentException", args: [error.site] };
@@ -208,7 +221,7 @@ function createSiteRulesView({ translate, reload, safeAction }) {
   undoButton.addEventListener("click", safeAction(undoRemove, "siteLibraryStatus"));
   return Object.freeze({
     render,
-    addCurrent: site => addSite(site, false),
+    setCurrentBlocking: (site, blocked) => setBlocked(site, blocked, true),
     error(error) {
       status("");
       const key = error?.code === "SETTINGS_ITEM_TOO_LARGE" ? "listFull" : "settingsError";

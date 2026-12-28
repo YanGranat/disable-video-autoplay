@@ -1,4 +1,4 @@
-/* global YTAPSettings */
+/* global YTAPSettings, YTAPSiteContext */
 importScripts("core/site-context.js", "core/settings.js");
 
 let visualRevision = 0;
@@ -22,12 +22,32 @@ async function updateActionVisuals() {
   await chrome.action.setIcon({ path: icon });
 }
 
-chrome.runtime.onInstalled.addListener(() => {
+async function initializeStreamSettings() {
+  const defaults = YTAPSettings.installDefaults;
+  const saved = await chrome.storage.sync.get(Object.keys(defaults));
+  const missing = Object.entries(defaults).filter(([key]) => !Object.hasOwn(saved, key));
+  if (missing.length) await chrome.storage.sync.set(Object.fromEntries(missing));
+}
+
+chrome.runtime.onInstalled.addListener(({ reason }) => {
   updateActionVisuals().catch(() => {});
+  if (reason === "install") {
+    navigator.locks.request("ytap-settings", initializeStreamSettings).catch(() => {});
+  }
 });
 
 chrome.runtime.onStartup.addListener(() => {
   updateActionVisuals().catch(() => {});
+});
+
+// Ask only the top document of the sender's tab. Never forward query strings.
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  if (message?.type !== "YTAP_CHECK_EMBED" || !sender.tab || !(sender.frameId > 0)) return;
+  const videoId = YTAPSiteContext.autoplayEmbedId(sender.url);
+  if (!videoId) return;
+  chrome.tabs.sendMessage(sender.tab.id, { type: "YTAP_POSTER_CLICK", videoId }, { frameId: 0 })
+    .then(value => respond(value === true), () => respond(false));
+  return true;
 });
 
 chrome.storage.onChanged.addListener((changes, areaName) => {

@@ -75,7 +75,10 @@ test("shared website rules use the same translations on both settings surfaces",
     return vm.runInContext("YTAPStrings", context);
   });
   for (const locale of Object.keys(dictionaries[0])) {
-    for (const key of ["siteLibraryTitle", "siteAddCurrent", "siteDefaultHelp"]) {
+    assert.equal(dictionaries[0][locale].siteCheckboxLabel("example.com"),
+      dictionaries[1][locale].siteCheckboxLabel("example.com"), locale);
+    for (const key of ["siteLibraryTitle", "siteDefaultHelp"]) {
+      assert.ok(dictionaries[0][locale][key], locale + "/" + key);
       assert.equal(dictionaries[0][locale][key], dictionaries[1][locale][key], locale + "/" + key);
     }
   }

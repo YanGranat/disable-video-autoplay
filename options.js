@@ -33,6 +33,7 @@ function renderSettings(data) {
   $("stopInsteadOfPause").checked = !!data.stopInsteadOfPause;
   $("applyToEmbedded").checked = data.applyToEmbedded !== false;
   $("applyToMobile").checked = !!data.applyToMobile;
+  $("applyToYouTubeMusic").checked = !!data.applyToYouTubeMusic;
   $("applyToTwitch").checked = !!data.applyToTwitch;
   $("applyToKick").checked = !!data.applyToKick;
   $("applyToOtherSites").checked = data.applyToOtherSites !== false;
@@ -67,6 +68,7 @@ async function save(event) {
   "stopInsteadOfPause",
   "applyToEmbedded",
   "applyToMobile",
+  "applyToYouTubeMusic",
   "applyToTwitch",
   "applyToKick",
   "applyToOtherSites",

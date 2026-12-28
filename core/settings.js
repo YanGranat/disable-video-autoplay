@@ -10,6 +10,7 @@ const YTAPSettings = (() => {
   const DEFAULTS = {
     enabled: true,
     applyToYouTube: true,
+    applyToYouTubeMusic: false,
     applyToShorts: false,
     applyToChannelPlayer: true,
     applyToMobile: false,
@@ -32,11 +33,14 @@ const YTAPSettings = (() => {
   Object.freeze(DEFAULTS.siteExclusions);
   Object.freeze(DEFAULTS.allowlist);
   Object.freeze(DEFAULTS);
+  // Missing keys on existing profiles keep their original behavior.
+  const installDefaults = Object.freeze({ applyToTwitch: true, applyToKick: true });
   const { uiLanguage: _uiLanguage, ...contentDefaults } = DEFAULTS;
   Object.freeze(contentDefaults);
   const mainKeys = Object.freeze([
     "enabled",
     "applyToYouTube",
+    "applyToYouTubeMusic",
     "applyToShorts",
     "applyToChannelPlayer",
     "applyToMobile",
@@ -91,6 +95,7 @@ const YTAPSettings = (() => {
       settingsReady: true,
       enabled: !!settings.enabled,
       applyToYouTube: settings.applyToYouTube !== false,
+      applyToYouTubeMusic: !!settings.applyToYouTubeMusic,
       applyToShorts: !!settings.applyToShorts,
       applyToChannelPlayer: !!settings.applyToChannelPlayer,
       applyToMobile: !!settings.applyToMobile,
@@ -109,7 +114,7 @@ const YTAPSettings = (() => {
   }
 
   return Object.freeze({
-    defaults: DEFAULTS, contentDefaults, mainDefaults, mainKeys, toMainConfig,
+    defaults: DEFAULTS, installDefaults, contentDefaults, mainDefaults, mainKeys, toMainConfig,
     normalizeChannel,
   });
 })();

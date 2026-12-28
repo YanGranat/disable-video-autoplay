@@ -15,6 +15,54 @@ test("independent player contexts retain their own media prototype and permissio
   assert.equal(replacement.paused, true);
 });
 
+test("a seek after a URL change preserves only the playing source until it stops", async () => {
+  for (const change of ["pause", "source", "emptied"]) {
+    const h = createHarness({ hostname: "video.example" });
+    h.windowTarget.dispatchEvent(trustedPlayerPointer(h.video));
+    await h.video.play();
+    h.video.dispatchEvent({ type: "playing" });
+    h.location.search = "?position=20";
+    h.video.dispatchEvent({ type: "playing" });
+    assert.equal(h.video.paused, false);
+    const other = h.createVideo();
+    await other.play();
+    assert.equal(other.paused, true);
+    if (change === "source") h.video.currentSrc = "blob:replacement";
+    if (change === "pause") h.video.pause();
+    if (change === "emptied") h.video.dispatchEvent({ type: "emptied" });
+    await h.video.play();
+    assert.equal(h.video.paused, true, change);
+  }
+});
+
+test("player capability flags do not override text, attribute and camel-case Play buttons", async () => {
+  for (const [textContent, aria, className] of [
+    ["Play"], ["", "Abspielen"], ["Reproducir"], ["Lire"], ["Відтворити"], ["", "", "playButton"],
+  ]) {
+    const h = createHarness({ hostname: "video.example" });
+    const control = { ...fakePlayerOverlay(), tagName: "BUTTON", textContent, className,
+      getAttribute: name => name === "aria-label" ? aria : "" };
+    const owner = { ...fakePlayerOverlay(), className: "plyr plyr--fullscreen-enabled", querySelectorAll: () => [h.video] };
+    h.windowTarget.dispatchEvent(trustedExternalControlEvent("click", control, [control, owner]));
+    await h.video.play();
+    assert.equal(h.video.paused, false, textContent || aria || className);
+  }
+});
+
+test("incidental words and non-play controls are not Play buttons", async () => {
+  for (const [tagName, textContent, className] of [
+    ["BUTTON", "Play Store", ""], ["BUTTON", "Close", "playButton"], ["BUTTON", "Play", "muteButton"],
+    ["SPAN", "Play", ""], ["BUTTON", "Play", "cookie-consent"],
+  ]) {
+    const h = createHarness({ hostname: "video.example" });
+    const control = { ...fakePlayerOverlay(), tagName, textContent, className };
+    const owner = { ...fakePlayerOverlay(), querySelectorAll: () => [h.video] };
+    h.windowTarget.dispatchEvent(trustedExternalControlEvent("click", control, [control, owner]));
+    await h.video.play();
+    assert.equal(h.video.paused, true, textContent || className);
+  }
+});
+
 function unlabelledController(video, candidates = [video]) {
   const node = (tagName, nested = []) => ({
     ...fakePlayerOverlay(), tagName, className: "", querySelectorAll: () => nested,

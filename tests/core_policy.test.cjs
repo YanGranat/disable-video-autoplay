@@ -56,6 +56,7 @@ test("settings have one immutable owner and expose only playback flags to MAIN",
   assert.equal(settings.defaults.applyToShorts, false);
   assert.equal(settings.defaults.applyToOtherSites, true);
   assert.equal(settings.defaults.applyToTwitch, false);
+  assert.equal(settings.defaults.applyToYouTubeMusic, false);
   assert.equal(settings.defaults.applyToKick, false);
   const stored = { ...settings.defaults, allowlist: ["/@private-marker"], siteLibrary: ["private.example"] };
   const result = settings.toMainConfig(stored, false);
@@ -88,11 +89,11 @@ test("settings projection preserves existing coercion and normalization", () => 
 });
 
 test("coverage preserves startup, master switch and independent platform settings", () => {
-  for (const platform of ["youtube", "twitch", "kick", "other"]) {
+  for (const platform of ["youtube", "youtube-music", "twitch", "kick", "other"]) {
     const page = { ...watch, platform };
     assert.equal(policy.coverage(config({ enabled: false, settingsReady: false }), page).armed, false);
     assert.equal(policy.coverage(config({ settingsReady: false }), page).armed, true);
-    const flag = { youtube: "applyToYouTube", twitch: "applyToTwitch", kick: "applyToKick", other: "applyToOtherSites" }[platform];
+    const flag = { youtube: "applyToYouTube", "youtube-music": "applyToYouTubeMusic", twitch: "applyToTwitch", kick: "applyToKick", other: "applyToOtherSites" }[platform];
     for (const enabled of [false, true]) {
       assert.equal(policy.coverage(config({ [flag]: enabled }), page).armed, enabled);
     }
@@ -100,8 +101,8 @@ test("coverage preserves startup, master switch and independent platform setting
 });
 
 test("an embedding-site exception never overrides top-level dedicated coverage", () => {
-  for (const platform of ["youtube", "twitch", "kick"]) {
-    const options = config({ applyToTwitch: true, applyToKick: true, embeddingSiteExcluded: true });
+  for (const platform of ["youtube", "youtube-music", "twitch", "kick"]) {
+    const options = config({ applyToYouTubeMusic: true, applyToTwitch: true, applyToKick: true, embeddingSiteExcluded: true });
     assert.equal(policy.coverage(options, { ...watch, platform, embedded: true }).armed, false, platform);
     assert.equal(policy.coverage(options, { ...watch, platform, embedded: false }).armed, true, platform);
   }

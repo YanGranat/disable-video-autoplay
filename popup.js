@@ -1,7 +1,7 @@
 /* global $, YTAPSettings, YTAPSiteContext, YTAPSiteRules, YTAPSettingsStore, YTAPDiagnostics, YTAPStrings, YTAPChannelInput, resolveUiLanguage, makeTranslator, setSelectedUiLanguage, applyI18n, initLanguageDropdown, withUiErrorHandling, createStatusSetter, createSettingsView, applySettingsAvailability, preserveListFocus, finishSettingsLoad, createSiteRulesView, showSettingsError */
 
 const { defaults: DEFAULTS, normalizeChannel } = YTAPSettings;
-const { normalizeSite, normalizeSiteLibrary, isDedicatedSite } = YTAPSiteRules;
+const { normalizeSite, normalizeSiteLibrary, isDedicatedSite, otherSiteRule } = YTAPSiteRules;
 const { sanitizeDebugArgs } = YTAPDiagnostics;
 
 let popupDebugEnabled = DEFAULTS.debug !== false;
@@ -63,6 +63,7 @@ async function renderSettings(data) {
   $("applyToPlaylists").checked = !!data.applyToPlaylists;
   $("ignoreMiniplayer").checked = data.ignoreMiniplayer !== false;
   $("applyToShorts").checked = !!data.applyToShorts;
+  $("applyToYouTubeMusic").checked = !!data.applyToYouTubeMusic;
   $("applyToTwitch").checked = !!data.applyToTwitch;
   $("applyToKick").checked = !!data.applyToKick;
   $("applyToOtherSites").checked = data.applyToOtherSites !== false;
@@ -78,9 +79,9 @@ async function renderSettings(data) {
 async function renderCurrentSite(data) {
   const requestId = ++currentSiteRequestId;
   const card = $("currentSiteCard");
-  const button = $("addCurrentSiteBtn");
+  const toggle = $("currentSiteBlocking");
   currentSite = "";
-  button.disabled = true;
+  toggle.disabled = true;
   const tab = await getActiveTab();
   if (requestId !== currentSiteRequestId) return;
   const url = tab?.url || "";
@@ -93,8 +94,10 @@ async function renderCurrentSite(data) {
   currentSite = site;
   $("currentSiteHost").textContent = site;
   $("currentSiteHost").title = site;
-  button.textContent = t("siteAddCurrent");
-  button.disabled = !data.enabled || button.getAttribute("aria-busy") === "true";
+  toggle.checked = otherSiteRule(data, site).blocked;
+  toggle.setAttribute("aria-label", t("siteCheckboxLabel", site));
+  toggle.disabled = !data.enabled || toggle.getAttribute("aria-busy") === "true";
+  $("currentSiteDetails").classList.toggle("is-disabled", !data.enabled);
 }
 
 function renderList(items) {
@@ -144,10 +147,23 @@ async function saveFlags(event) {
   await settingsView.save(id, payload[id]);
 }
 
-async function addCurrentSite() {
+async function changeCurrentSite(event) {
   const site = currentSite;
-  if (!site || isDedicatedSite(site)) return;
-  await siteRules.addCurrent(site);
+  const toggle = event.currentTarget;
+  if (!site || toggle.disabled) return;
+  const focused = document.activeElement === toggle;
+  toggle.setAttribute("aria-busy", "true");
+  toggle.disabled = true;
+  try {
+    await siteRules.setCurrentBlocking(site, toggle.checked);
+  } finally {
+    toggle.setAttribute("aria-busy", "false");
+    toggle.disabled = !currentSettings.enabled || !currentSite;
+  }
+  if (focused && document.activeElement === document.body) {
+    const row = Array.from($("siteLibraryList").children).find(item => item.getAttribute("data-key") === site);
+    (row?.querySelector('[data-action="blocking"]') || toggle).focus();
+  }
 }
 
 async function addItem() {
@@ -248,6 +264,7 @@ $("enabled").addEventListener("change", safeAction(saveFlags));
 $("applyToYouTube").addEventListener("change", safeAction(saveFlags));
 $("applyToPlaylists").addEventListener("change", safeAction(saveFlags));
 $("applyToShorts").addEventListener("change", safeAction(saveFlags));
+$("applyToYouTubeMusic").addEventListener("change", safeAction(saveFlags));
 $("applyToTwitch").addEventListener("change", safeAction(saveFlags));
 $("applyToKick").addEventListener("change", safeAction(saveFlags));
 $("applyToOtherSites").addEventListener("change", safeAction(saveFlags));
@@ -260,12 +277,15 @@ $("newItem").addEventListener("input", () => {
   $("channelInputError").removeAttribute("data-i18n");
 });
 $("addCurrentBtn").addEventListener("click", safeAction(addCurrentChannel, "status"));
-$("addCurrentSiteBtn").addEventListener("click", safeAction(addCurrentSite, "siteLibraryStatus"));
+$("currentSiteBlocking").addEventListener("change", safeAction(changeCurrentSite, "siteLibraryStatus"));
 $("newItem").addEventListener("keydown", (e) => {
   if (e.key === "Enter") safeAction(addItem, "channelInputError")();
 });
 
 (() => {
+  const issue = new URL("https://github.com/YanGranat/disable_video_autoplay/issues/new");
+  issue.searchParams.set("body", `Extension version: ${chrome.runtime.getManifest().version}\n\nWebsite: \n\nWhat happened: `);
+  $("reportPlaybackIssue").href = issue.href;
   const link = $("openOptions");
   if (!link) return;
   link.addEventListener("click", (e) => {

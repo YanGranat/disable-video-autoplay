@@ -299,7 +299,7 @@ function applySettingsAvailability(data) {
     const input = $(id);
     if (input) input.disabled = !data.enabled || data.applyToYouTube === false || input.getAttribute("aria-busy") === "true";
   }
-  for (const id of ["siteInput", "siteAddBtn", "siteUndoBtn", "addCurrentSiteBtn"]) {
+  for (const id of ["siteInput", "siteAddBtn", "siteUndoBtn"]) {
     const input = $(id);
     if (input) input.disabled = !data.enabled || input.getAttribute("aria-busy") === "true";
   }

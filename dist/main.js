@@ -9,6 +9,7 @@ const YTAPSiteContext = (() => {
     return host === domain || host.endsWith(`.${domain}`);
   }
   function platform(host) {
+    if (host === "music.youtube.com") return "youtube-music";
     if (matchesHostname(host, "youtube.com") || matchesHostname(host, "youtube-nocookie.com")) return "youtube";
     if (matchesHostname(host, "twitch.tv")) return "twitch";
     if (matchesHostname(host, "kick.com")) return "kick";
@@ -22,7 +23,15 @@ const YTAPSiteContext = (() => {
       return pathname + search;
     }
   }
-  return Object.freeze({ matchesHostname, platform, watchIdentity });
+  function autoplayEmbedId(url) {
+    try {
+      const target = new URL(url);
+      if (!/^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com$/.test(target.origin)
+        || target.searchParams.get("autoplay") !== "1") return "";
+      return /^\/embed\/([\w-]{11})\/?$/.exec(target.pathname)?.[1] || "";
+    } catch { return ""; }
+  }
+  return Object.freeze({ matchesHostname, platform, watchIdentity, autoplayEmbedId });
 })();
 
 // Source: core/settings.js
@@ -38,6 +47,7 @@ const YTAPSettings = (() => {
   const DEFAULTS = {
     enabled: true,
     applyToYouTube: true,
+    applyToYouTubeMusic: false,
     applyToShorts: false,
     applyToChannelPlayer: true,
     applyToMobile: false,
@@ -60,11 +70,14 @@ const YTAPSettings = (() => {
   Object.freeze(DEFAULTS.siteExclusions);
   Object.freeze(DEFAULTS.allowlist);
   Object.freeze(DEFAULTS);
+  // Missing keys on existing profiles keep their original behavior.
+  const installDefaults = Object.freeze({ applyToTwitch: true, applyToKick: true });
   const { uiLanguage: _uiLanguage, ...contentDefaults } = DEFAULTS;
   Object.freeze(contentDefaults);
   const mainKeys = Object.freeze([
     "enabled",
     "applyToYouTube",
+    "applyToYouTubeMusic",
     "applyToShorts",
     "applyToChannelPlayer",
     "applyToMobile",
@@ -119,6 +132,7 @@ const YTAPSettings = (() => {
       settingsReady: true,
       enabled: !!settings.enabled,
       applyToYouTube: settings.applyToYouTube !== false,
+      applyToYouTubeMusic: !!settings.applyToYouTubeMusic,
       applyToShorts: !!settings.applyToShorts,
       applyToChannelPlayer: !!settings.applyToChannelPlayer,
       applyToMobile: !!settings.applyToMobile,
@@ -137,7 +151,7 @@ const YTAPSettings = (() => {
   }
 
   return Object.freeze({
-    defaults: DEFAULTS, contentDefaults, mainDefaults, mainKeys, toMainConfig,
+    defaults: DEFAULTS, installDefaults, contentDefaults, mainDefaults, mainKeys, toMainConfig,
     normalizeChannel,
   });
 })();
@@ -216,6 +230,9 @@ const YTAPPlaybackPolicy = (() => {
       armed: !!config.applyToOtherSites, reason: "other-site",
     };
     if (page.embedded && config.embeddingSiteExcluded) return { armed: false, reason: "site-exception" };
+    if (page.platform === "youtube-music") return {
+      armed: !!config.applyToYouTubeMusic, reason: "youtube-music",
+    };
     if (page.platform === "twitch") return {
       armed: !!config.applyToTwitch, reason: "twitch",
     };
@@ -388,7 +405,9 @@ const YTAPPageContext = Object.freeze({
       const owner = getRuntimeLocation();
       const ownerPlatform = YTAPSiteContext.platform(owner.hostname);
       const base = owner.hostname + owner.pathname;
-      if (ownerPlatform === "youtube" && owner.pathname === "/watch") return owner.hostname + YTAPSiteContext.watchIdentity(owner.pathname, owner.search);
+      if ((ownerPlatform === "youtube" || ownerPlatform === "youtube-music") && owner.pathname === "/watch") {
+        return owner.hostname + YTAPSiteContext.watchIdentity(owner.pathname, owner.search);
+      }
       if (ownerPlatform !== "other") return base;
       return base + owner.search + owner.hash;
     }
@@ -1181,7 +1200,8 @@ const YTAPPlayerDom = Object.freeze({
           n.nodeType === 1 &&
           (n.classList?.contains("ytp-play-button") ||
             n.classList?.contains("ytp-large-play-button") ||
-            n.getAttribute?.("aria-keyshortcuts") === "k")
+            n.getAttribute?.("aria-keyshortcuts") === "k" ||
+            (n.id === "play-pause-button" && n.closest?.("ytmusic-player-bar")))
       );
     }
 
@@ -1252,10 +1272,34 @@ const YTAPPlayerDom = Object.freeze({
       return typeof target.className === "string" && target.className.split(/\s+/).includes("player-overlay");
     }
 
+    // An icon without a label is ambiguous. Only its own synchronous
+    // handler may start the single video under it. Never schedule a retry.
+    function iconButtonTarget(event, path) {
+      const control = path.find(isButton);
+      if (!control || !control.querySelector?.("svg") || control.textContent?.trim()
+        || control.getAttribute("aria-label") || control.getAttribute("title")
+        || isGenericNonPlayControlPath(path) || isGenericPlayControlPath(path)) return null;
+      for (const owner of path.slice(path.indexOf(control) + 1, 7)) {
+        if (owner?.tagName === "BODY" || owner?.tagName === "HTML") break;
+        const videos = owner?.querySelectorAll?.("video");
+        if (!videos?.length) continue;
+        if (videos.length !== 1) return null;
+        const video = videos[0];
+        const rect = video.getBoundingClientRect();
+        const box = control.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return null;
+        return { owner, video, control, event };
+      }
+      return null;
+    }
+
     function genericControllerTarget(event, path) {
       const leaf = path.findIndex(node => node?.nodeType === 1);
-      if (path[leaf]?.tagName !== "PJSDIV" || path[leaf].isContentEditable
-        || isGenericNonPlayControlPath(path)) return null;
+      if (leaf < 0 || path[leaf].isContentEditable) return null;
+      if (path[leaf].tagName !== "PJSDIV") return iconButtonTarget(event, path);
+      if (isGenericNonPlayControlPath(path)) return null;
       const { clientX: x, clientY: y } = event;
       if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
 
@@ -1281,6 +1325,10 @@ const YTAPPlayerDom = Object.freeze({
       return null;
     }
 
+    function isButton(node) {
+      return node?.nodeType === 1 && (node.tagName === "BUTTON" || node.getAttribute?.("role") === "button");
+    }
+
     function genericControlText(node) {
       if (!node || node.nodeType !== 1) return "";
       const values = [
@@ -1293,7 +1341,11 @@ const YTAPPlayerDom = Object.freeze({
         node.id,
         typeof node.className === "string" ? node.className : "",
       ];
-      return values.filter(Boolean).join(" ").toLowerCase();
+      if (isButton(node)) {
+        const label = node.textContent?.trim();
+        if (label && label.length <= 64) values.push(label);
+      }
+      return values.filter(Boolean).join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
     }
 
     function isAudioControlPath(path) {
@@ -1317,29 +1369,46 @@ const YTAPPlayerDom = Object.freeze({
           || text.includes("воспроиз")
           || text.includes("смотреть")
           || text.includes("пауза");
-        if (looksLikePlay) return true;
+        if (looksLikePlay || (isButton(node)
+          && /(^|[\s_-])(abspielen|wiedergabe|reproducir|lire|lecture|відтворити|відтворення)([\s_-]|$)/.test(text))) return true;
       }
       return false;
     }
 
+    function hasNonPlaybackLabel(node) {
+      const text = genericControlText(node);
+      return /(^|[\s_-])(volume|mute|unmute|settings|gear|quality|subtitle|caption|fullscreen|pip|seek|progress|timeline|scrub|speed|rate)([\s_-]|$)/i.test(text)
+        || /(^|[\s_-])(close|dismiss|menu|cookie|cookies|consent|accept|reject)([\s_-]|$)/.test(text)
+        || ["громк", "настрой", "качеств", "субтитр", "полный экран"].some((label) => text.includes(label));
+    }
+
+    function isNavigationLink(node) {
+      if (node.tagName !== "A") return false;
+      const href = (node.getAttribute?.("href") || "").trim();
+      return !!href && !href.startsWith("#") && !/^javascript:/i.test(href);
+    }
+
     function isGenericNonPlayControlPath(path) {
+      // A click-to-load poster belongs to its future frame, not a video in
+      // this document. It must not leave a pending page-level Play grant.
+      if (path.some(node => node?.tagName === "LITE-YOUTUBE")) return true;
       for (let index = 0; index < path.length && index < 6; index += 1) {
         const node = path[index];
         if (!node || node.nodeType !== 1) continue;
         if (node.tagName === "BODY" || node.tagName === "HTML") break;
         if (["INPUT", "SELECT", "TEXTAREA"].includes(node.tagName)) return true;
-        if (node.tagName === "A") {
-          const href = (node.getAttribute?.("href") || "").trim();
-          if (href && !href.startsWith("#") && !/^javascript:/i.test(href)) return true;
-        }
+        if (isNavigationLink(node)) return true;
         const role = (node.getAttribute?.("role") || "").toLowerCase();
         if (["slider", "menuitem", "checkbox", "switch", "link"].includes(role)) return true;
-        const text = genericControlText(node);
         const closeToTargetOrInteractive = index <= 2 || node.tagName === "BUTTON" || !!role;
         if (!closeToTargetOrInteractive) continue;
-        const looksLikeNonPlay = /(^|[\s_-])(volume|mute|unmute|settings|gear|quality|subtitle|caption|fullscreen|pip|seek|progress|timeline|scrub|speed|rate)([\s_-]|$)/i.test(text)
-          || ["громк", "настрой", "качеств", "субтитр", "полный экран"].some((label) => text.includes(label));
-        if (looksLikeNonPlay) return true;
+        if (hasNonPlaybackLabel(node)) {
+          // Capabilities such as plyr--fullscreen-enabled describe the whole
+          // player, not the control that was activated.
+          if (index > 0 && !isButton(node) && node.querySelector?.("video")) break;
+          return true;
+        }
+        if (isButton(node)) break;
       }
       return false;
     }
@@ -1631,6 +1700,7 @@ const YTAPYouTubeChannel = (() => {
   const tracedVideos = new WeakSet();
   const guardedVideos = new WeakSet();
   const userAllowedVideoRoutes = new WeakMap();
+  const activeSources = new WeakMap();
   const videoPlayAttemptCounts = new WeakMap();
   const autoplayInterventionRoutes = new WeakMap();
   const mediaDebugIds = new WeakMap();
@@ -1868,15 +1938,28 @@ const YTAPYouTubeChannel = (() => {
     return new DOMException("Autoplay is blocked until the user starts playback.", "NotAllowedError");
   }
 
+  // A seek can fire another playing event after an SPA URL change. Carry
+  // uninterrupted playback, never a grant to start a new video on that page.
+  function continuesActiveSource(video, scope) {
+    const active = activeSources.get(video);
+    if (!active) return false;
+    if (video.paused || video.ended || video.isConnected === false
+      || active.currentSrc !== video.currentSrc || active.src !== video.src
+      || active.srcObject !== video.srcObject || scope.generation > active.generation + 1
+      || (isTwitchHost() && !/^\/(directory|browse)(\/|$)/.test(pageContext.getRuntimeLocation().pathname))) {
+      activeSources.delete(video);
+      return false;
+    }
+    active.generation = scope.generation;
+    return true;
+  }
+
   function isUserAllowedVideo(video) {
     if (!video) return false;
-    if (isOtherSite()) {
-      const mediaScope = syncMediaRouteScope("user-allow-check");
-      const allowedScope = userAllowedVideoRoutes.get(video);
-      return allowedScope?.routeKey === mediaScope.routeKey
-        && allowedScope?.generation === mediaScope.generation;
-    }
-    return state.userStarted && state.userStartedRouteKey === currentRouteKey();
+    if (!isOtherSite() && state.userStarted && state.userStartedRouteKey === currentRouteKey()) return true;
+    if (!isOtherSite() && !isTwitchHost()) return false;
+    const scope = syncMediaRouteScope("user-allow-check");
+    return userAllowedVideoRoutes.get(video) === scope || continuesActiveSource(video, scope);
   }
 
   function markUserStarted(video, reason) {
@@ -1885,11 +1968,8 @@ const YTAPYouTubeChannel = (() => {
     }
     const mediaScope = syncMediaRouteScope("mark-user-started");
     visibilityPlayback.markManual(video, mediaScope);
+    if (isOtherSite() || isTwitchHost()) userAllowedVideoRoutes.set(video, mediaScope);
     if (isOtherSite()) {
-      userAllowedVideoRoutes.set(video, {
-        routeKey: mediaScope.routeKey,
-        generation: mediaScope.generation,
-      });
       flow("user allowed video", { reason, routeKey: mediaScope.routeKey, generation: mediaScope.generation });
       return;
     }
@@ -2402,13 +2482,23 @@ const YTAPYouTubeChannel = (() => {
 
     video.addEventListener(
       "playing",
-      () => enforcePlaybackGuard("playing-event"),
+      () => {
+        enforcePlaybackGuard("playing-event");
+        if (!video.paused && video.currentSrc && userAllowedVideoRoutes.get(video) === mediaRouteScope) {
+          activeSources.set(video, {
+            generation: mediaRouteScope.generation,
+            currentSrc: video.currentSrc, src: video.src, srcObject: video.srcObject,
+          });
+        }
+      },
       true
     );
+    video.addEventListener("pause", () => activeSources.delete(video), true);
 
     video.addEventListener(
       "emptied",
       () => {
+        activeSources.delete(video);
         if (pausedYouTubeVideoCarryover.video === video) {
           // YouTube may reuse this exact <video> during navigation and reset
           // its MediaSource. `emptied` is a lifecycle event, not user intent,
@@ -2881,7 +2971,7 @@ const YTAPYouTubeChannel = (() => {
     // explicit intent may use an ancestor to find a sibling video; a page-wide
     // container holding one video does not turn ordinary links into Play.
     for (const node of isGenericPlayControlPath(path) ? path : []) {
-      if (!node || node.nodeType !== 1 || typeof node.querySelectorAll !== "function") continue;
+      if (!node || (node.nodeType !== 1 && !node.host) || typeof node.querySelectorAll !== "function") continue;
       if (node.tagName === "BODY" || node.tagName === "HTML") break;
       const candidates = Array.from(node.querySelectorAll("video")).filter((video) => {
         if (isUnmanagedVideo(video)) return false;
@@ -3120,8 +3210,15 @@ const YTAPYouTubeChannel = (() => {
 
   function rememberGenericControllerInput(e, path, kind) {
     genericControllerInput = null;
-    if (!state.armed || !cfg.settingsReady || !isOtherSite()
-      || !isPrimaryUnmodifiedNavigationEvent(e, kind)) return false;
+    if (!state.armed || !cfg.settingsReady || !isOtherSite()) return false;
+    if (kind === "keydown") {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey
+        || (e.target !== document.body && e.target !== document.documentElement)) return false;
+      const scope = syncMediaRouteScope("keyboard-input");
+      genericControllerInput = { scope, at: nowMs(), event: e, keyboard: true };
+      return true;
+    }
+    if (!isPrimaryUnmodifiedNavigationEvent(e, kind)) return false;
     const target = genericControllerTarget(e, path);
     if (!target || !isMainVideo(target.video)) return false;
     const scope = syncMediaRouteScope("controller-input");
@@ -3132,11 +3229,17 @@ const YTAPYouTubeChannel = (() => {
 
   function consumeGenericControllerInput(video, now) {
     const input = genericControllerInput;
-    if (!input || input.video !== video) return false;
+    if (!input || (!input.keyboard && input.video !== video)) return false;
     genericControllerInput = null;
     const age = now - input.at;
-    return state.armed && input.scope === mediaRouteScope && input.scope.routeKey === currentRouteKey()
-      && age >= 0 && age < MS_CLICK_IN_PLAYER_ALLOW_PLAY
+    if (!state.armed || input.scope !== mediaRouteScope || input.scope.routeKey !== currentRouteKey()
+      || age < 0 || age >= MS_CLICK_IN_PLAYER_ALLOW_PLAY) return false;
+    if (input.event && !(input.event.eventPhase > 0)) return false;
+    if (input.keyboard) {
+      const videos = document.querySelectorAll("video");
+      return videos.length === 1 && videos[0] === video && video.getBoundingClientRect().width > 0;
+    }
+    return (!input.event || (input.event.currentTarget?.nodeType === 1 && input.control.contains(input.event.currentTarget)))
       && input.owner.contains(video) && input.owner.contains(input.control);
   }
 

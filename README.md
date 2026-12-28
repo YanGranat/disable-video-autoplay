@@ -8,7 +8,7 @@ A Chrome extension that blocks video autoplay on YouTube, Twitch, Kick, and othe
 
 ## Features
 
-- Separate autoplay switches for YouTube, Twitch, and Kick.
+- Separate autoplay switches for YouTube, YouTube Music, Twitch, and Kick. On new installs, blocking is on for YouTube, Twitch, and Kick and off for YouTube Music.
 - Block autoplay on other websites globally or only on selected sites. Manage website rules directly in the popup.
 - Exclude individual websites and their subdomains. These exceptions also cover embedded YouTube, Twitch, and Kick players on those sites.
 - Allow autoplay for selected YouTube channels, with support for channel handles and channel URLs.
@@ -43,7 +43,7 @@ The popup and settings page update `chrome.storage.sync`. The isolated script ob
 | `adapters/` | Browser-facing operations: storage, frame and route context, player-control recognition, media sources, and visibility handling. |
 | `content.js`, `content_main.js` | Runtime coordination: navigation, media lifecycle, user input, and communication between execution contexts. |
 | `popup.js`, `options.js`, `shared.js`, `ui/` | Settings interfaces, shared rendering, and translations. |
-| `background.js` | Toolbar icon updates when the extension's enabled state changes. |
+| `background.js` | Initial settings, toolbar icon updates, and same-tab verification for click-to-load YouTube players. |
 
 `scripts/build.cjs` packages the source modules into separate, self-contained `dist/main.js` and `dist/content.js` bundles. The manifest loads these bundles in their respective execution contexts, including embedded frames. Shared rules have one source implementation but separate runtime instances in each context.
 

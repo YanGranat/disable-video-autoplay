@@ -75,6 +75,17 @@ test("a generic player gesture cannot authorize a different media element", asyn
   assert.equal(h.video.paused, false);
 });
 
+test("a page shortcut cannot pick between two videos or survive the event", async () => {
+  for (const phase of [0, 2]) {
+    const h = createHarness({ hostname: "video.example" });
+    if (phase) h.document.querySelectorAll = () => [h.video, h.createVideo()];
+    h.windowTarget.dispatchEvent({ type: "keydown", isTrusted: true, key: " ", target: h.document.body,
+      composedPath: () => [h.document.body], eventPhase: phase });
+    await h.video.play();
+    assert.equal(h.video.paused, true);
+  }
+});
+
 test("expired player gestures do not release autoplay", async () => {
   const h = createHarness({ hostname: "video.example" });
   await h.video.play();

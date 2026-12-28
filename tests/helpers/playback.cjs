@@ -263,13 +263,14 @@ function createHarness({
 
   runScripts(context, contentScripts("MAIN"));
 
-  const configure = (enabledForTwitch = applyToTwitch, enabledForKick = applyToKick) => {
+  const configure = (enabledForTwitch = applyToTwitch, enabledForKick = applyToKick, applyToYouTubeMusic = false) => {
     windowTarget.dispatchEvent(new FakeCustomEvent("ytap-config", {
       detail: {
         settingsReady: true,
         enabled,
         applyToTwitch: enabledForTwitch,
         applyToKick: enabledForKick,
+        applyToYouTubeMusic,
         applyToOtherSites,
         stopInsteadOfPause,
         pauseOnHidden,

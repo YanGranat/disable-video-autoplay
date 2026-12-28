@@ -28,6 +28,43 @@ test("blocked Twitch autoplay does not operate player controls before user input
   assert.equal(clicks, 0, "autoplay blocking must not click the controller's Pause button");
 });
 
+test("YouTube Music can play by default and its player bar can start protected media", async () => {
+  const h = createHarness({ hostname: "music.youtube.com", pathname: "/watch", search: "?v=track" });
+  await h.video.play();
+  assert.equal(h.video.paused, false);
+  h.video.pause();
+  h.configure(true, true, true);
+  await assert.rejects(h.video.play(), { name: "NotAllowedError" });
+  const control = { ...fakePlayerOverlay(), tagName: "BUTTON", id: "play-pause-button",
+    closest: selector => selector.includes("ytmusic-player-bar") ? control : null };
+  h.advanceTime(20);
+  h.windowTarget.dispatchEvent(trustedControlEvent("pointerdown", control));
+  h.windowTarget.dispatchEvent(trustedControlEvent("click", control));
+  await h.video.play();
+  assert.equal(h.video.paused, false);
+  assert.equal(h.video.playCalls, 2);
+});
+
+test("only an uninterrupted Twitch stream can continue into the directory", async () => {
+  for (const dest of ["/directory", "/browse", "/directory/category/example", "/", "/channel-b"]) {
+    const h = createHarness();
+    await h.video.play();
+    h.advanceTime(20);
+    h.windowTarget.dispatchEvent(trustedPlayerPointer(h.video));
+    await h.video.play();
+    h.video.dispatchEvent({ type: "playing" });
+    h.location.pathname = dest;
+    h.video.dispatchEvent({ type: "playing" });
+    assert.equal(h.video.paused, dest === "/" || dest === "/channel-b", dest);
+    const sibling = h.createVideo();
+    await sibling.play();
+    assert.equal(sibling.paused, true);
+    h.video.pause();
+    await h.video.play();
+    assert.equal(h.video.paused, true);
+  }
+});
+
 function twitchButton(h, target) {
   const button = new FakeTwitchControl(h.windowTarget);
   button.getAttribute = name => name === "data-a-target" ? target : "";

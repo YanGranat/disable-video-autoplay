@@ -1,6 +1,6 @@
 {
   "name": "disable-video-autoplay",
-  "version": "1.3.66",
+  "version": "1.3.67",
   "private": true,
   "engines": {
     "node": ">=24"
@@ -24,10 +24,10 @@
   },
   "overrides": {
     "eslint": {
-      "minimatch": "11.0.1"
+      "minimatch": "11.0.27"
     },
     "@eslint/config-array": {
-      "minimatch": "11.0.1"
+      "minimatch": "11.0.27"
     }
   }
 }

@@ -226,7 +226,8 @@ const YTAPPlayerDom = Object.freeze({
           n.nodeType === 1 &&
           (n.classList?.contains("ytp-play-button") ||
             n.classList?.contains("ytp-large-play-button") ||
-            n.getAttribute?.("aria-keyshortcuts") === "k")
+            n.getAttribute?.("aria-keyshortcuts") === "k" ||
+            (n.id === "play-pause-button" && n.closest?.("ytmusic-player-bar")))
       );
     }
 
@@ -297,10 +298,34 @@ const YTAPPlayerDom = Object.freeze({
       return typeof target.className === "string" && target.className.split(/\s+/).includes("player-overlay");
     }
 
+    // An icon without a label is ambiguous. Only its own synchronous
+    // handler may start the single video under it. Never schedule a retry.
+    function iconButtonTarget(event, path) {
+      const control = path.find(isButton);
+      if (!control || !control.querySelector?.("svg") || control.textContent?.trim()
+        || control.getAttribute("aria-label") || control.getAttribute("title")
+        || isGenericNonPlayControlPath(path) || isGenericPlayControlPath(path)) return null;
+      for (const owner of path.slice(path.indexOf(control) + 1, 7)) {
+        if (owner?.tagName === "BODY" || owner?.tagName === "HTML") break;
+        const videos = owner?.querySelectorAll?.("video");
+        if (!videos?.length) continue;
+        if (videos.length !== 1) return null;
+        const video = videos[0];
+        const rect = video.getBoundingClientRect();
+        const box = control.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        const y = box.top + box.height / 2;
+        if (x < rect.left || x >= rect.right || y < rect.top || y >= rect.bottom) return null;
+        return { owner, video, control, event };
+      }
+      return null;
+    }
+
     function genericControllerTarget(event, path) {
       const leaf = path.findIndex(node => node?.nodeType === 1);
-      if (path[leaf]?.tagName !== "PJSDIV" || path[leaf].isContentEditable
-        || isGenericNonPlayControlPath(path)) return null;
+      if (leaf < 0 || path[leaf].isContentEditable) return null;
+      if (path[leaf].tagName !== "PJSDIV") return iconButtonTarget(event, path);
+      if (isGenericNonPlayControlPath(path)) return null;
       const { clientX: x, clientY: y } = event;
       if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
 
@@ -326,6 +351,10 @@ const YTAPPlayerDom = Object.freeze({
       return null;
     }
 
+    function isButton(node) {
+      return node?.nodeType === 1 && (node.tagName === "BUTTON" || node.getAttribute?.("role") === "button");
+    }
+
     function genericControlText(node) {
       if (!node || node.nodeType !== 1) return "";
       const values = [
@@ -338,7 +367,11 @@ const YTAPPlayerDom = Object.freeze({
         node.id,
         typeof node.className === "string" ? node.className : "",
       ];
-      return values.filter(Boolean).join(" ").toLowerCase();
+      if (isButton(node)) {
+        const label = node.textContent?.trim();
+        if (label && label.length <= 64) values.push(label);
+      }
+      return values.filter(Boolean).join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
     }
 
     function isAudioControlPath(path) {
@@ -362,29 +395,46 @@ const YTAPPlayerDom = Object.freeze({
           || text.includes("воспроиз")
           || text.includes("смотреть")
           || text.includes("пауза");
-        if (looksLikePlay) return true;
+        if (looksLikePlay || (isButton(node)
+          && /(^|[\s_-])(abspielen|wiedergabe|reproducir|lire|lecture|відтворити|відтворення)([\s_-]|$)/.test(text))) return true;
       }
       return false;
     }
 
+    function hasNonPlaybackLabel(node) {
+      const text = genericControlText(node);
+      return /(^|[\s_-])(volume|mute|unmute|settings|gear|quality|subtitle|caption|fullscreen|pip|seek|progress|timeline|scrub|speed|rate)([\s_-]|$)/i.test(text)
+        || /(^|[\s_-])(close|dismiss|menu|cookie|cookies|consent|accept|reject)([\s_-]|$)/.test(text)
+        || ["громк", "настрой", "качеств", "субтитр", "полный экран"].some((label) => text.includes(label));
+    }
+
+    function isNavigationLink(node) {
+      if (node.tagName !== "A") return false;
+      const href = (node.getAttribute?.("href") || "").trim();
+      return !!href && !href.startsWith("#") && !/^javascript:/i.test(href);
+    }
+
     function isGenericNonPlayControlPath(path) {
+      // A click-to-load poster belongs to its future frame, not a video in
+      // this document. It must not leave a pending page-level Play grant.
+      if (path.some(node => node?.tagName === "LITE-YOUTUBE")) return true;
       for (let index = 0; index < path.length && index < 6; index += 1) {
         const node = path[index];
         if (!node || node.nodeType !== 1) continue;
         if (node.tagName === "BODY" || node.tagName === "HTML") break;
         if (["INPUT", "SELECT", "TEXTAREA"].includes(node.tagName)) return true;
-        if (node.tagName === "A") {
-          const href = (node.getAttribute?.("href") || "").trim();
-          if (href && !href.startsWith("#") && !/^javascript:/i.test(href)) return true;
-        }
+        if (isNavigationLink(node)) return true;
         const role = (node.getAttribute?.("role") || "").toLowerCase();
         if (["slider", "menuitem", "checkbox", "switch", "link"].includes(role)) return true;
-        const text = genericControlText(node);
         const closeToTargetOrInteractive = index <= 2 || node.tagName === "BUTTON" || !!role;
         if (!closeToTargetOrInteractive) continue;
-        const looksLikeNonPlay = /(^|[\s_-])(volume|mute|unmute|settings|gear|quality|subtitle|caption|fullscreen|pip|seek|progress|timeline|scrub|speed|rate)([\s_-]|$)/i.test(text)
-          || ["громк", "настрой", "качеств", "субтитр", "полный экран"].some((label) => text.includes(label));
-        if (looksLikeNonPlay) return true;
+        if (hasNonPlaybackLabel(node)) {
+          // Capabilities such as plyr--fullscreen-enabled describe the whole
+          // player, not the control that was activated.
+          if (index > 0 && !isButton(node) && node.querySelector?.("video")) break;
+          return true;
+        }
+        if (isButton(node)) break;
       }
       return false;
     }

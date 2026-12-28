@@ -100,7 +100,9 @@ const YTAPPageContext = Object.freeze({
       const owner = getRuntimeLocation();
       const ownerPlatform = YTAPSiteContext.platform(owner.hostname);
       const base = owner.hostname + owner.pathname;
-      if (ownerPlatform === "youtube" && owner.pathname === "/watch") return owner.hostname + YTAPSiteContext.watchIdentity(owner.pathname, owner.search);
+      if ((ownerPlatform === "youtube" || ownerPlatform === "youtube-music") && owner.pathname === "/watch") {
+        return owner.hostname + YTAPSiteContext.watchIdentity(owner.pathname, owner.search);
+      }
       if (ownerPlatform !== "other") return base;
       return base + owner.search + owner.hash;
     }

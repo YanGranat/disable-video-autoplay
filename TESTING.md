@@ -77,13 +77,17 @@ that exact artifact instead of the checkout.
 14. Type Space or K into search, a comment field, and an editable text area: this must not release autoplay protection. The normal K shortcut outside text fields must still work.
 15. In an embedded YouTube player with custom overlay controls, a fresh load must show an accessible Play button instead of a loading overlay, with no native `play`/`playing` before input. Press Play once, then Pause: both must reach the site's controller. Repeat on a naturally paused player and after enabling protection on an already loaded page. Revealing controls, settings, volume, captions and seeking must not start paused media.
 
+## YouTube Music
+
+Check that blocking starts off and follows its own switch in the popup and options, regardless of the YouTube switch. With blocking enabled, start playback from the bottom player bar. Changing volume must not start a paused track.
+
 ## Twitch and Kick
 
-1. Enable the platform's dedicated switch.
+1. Check that both switches start on in a fresh profile. Updating an existing installation must preserve both choices, including unset values. Enable the platform's dedicated switch for the remaining checks.
 2. Open a channel: autoplay must be blocked and the stopped Twitch player must show Play, not Pause.
 3. Press the video or Play control once while the stream is still becoming ready: playback must start promptly without repeated visible Play/Pause toggles.
 4. Repeat with an already ready stream: the site's successful first start must not receive a duplicate retry.
-5. Navigate to another channel without reloading: autoplay must be blocked again.
+5. From a playing Twitch channel, open the directory: the same stream should continue. Navigate to the homepage or a different channel without reloading: autoplay must be blocked again.
 6. Disable the dedicated switch and verify that the generic all-sites mode does not override it.
 7. On Kick, close an unrelated dialog whose button covers the video. The video must remain paused, with no recovery Play. A site playback attempt during or after that click must also remain blocked; the next real video click must start normally. Repeat with a player surface and a labelled Play overlay to verify that recovery still works there.
 8. In Kick's current player, press the icon-only Play button once after autoplay is blocked, then press Pause: both actions must work without an extra click or delayed restart. Test Space with the button focused. Settings and volume, including buttons without labels, must not trigger recovery playback. After navigating to another channel, autoplay must be blocked again.
@@ -126,6 +130,8 @@ that exact artifact instead of the checkout.
    - Toggle the same switch twice quickly: its final visible state must match its saved state.
    - Rapidly turn the master switch off and back on: the current-site summary must match the final switch, even if active-tab replies arrive out of order (covered by the automated UI test).
    - On a generic website, turn off the master switch: website-library switches must be disabled without losing their saved values.
+   - On an unsaved website, switch off blocking once. A single unchecked rule should appear in the library. With global blocking off, try the reverse on another unsaved website.
+   - Check the **Video not playing?** link. Only the extension version should be filled in; no website or settings should be included.
    - Add different websites or channels from two open extension windows at once: both additions must remain saved. Repeat after a failed save to ensure it does not block later edits.
 
 3. Navigate the language dropdown and all switches by keyboard.
