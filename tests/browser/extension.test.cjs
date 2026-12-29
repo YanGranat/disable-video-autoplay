@@ -174,14 +174,21 @@ test("installed extension preserves media and settings contracts in Chromium", {
             const slot = document.createElement("div");
             slot.append(layer);
             player.append(slot);
-            ad.onclick = () => ad.play().catch(() => {});
+            ad.onclick = () => {
+              // The media clock can advance before Chromium dispatches playing.
+              ad.addEventListener("playing", () => { ad.dataset.started = "true"; }, { once: true });
+              ad.play().catch(() => {});
+            };
           }, { bridge, kind });
           await page.waitForFunction(() => document.getElementById("preroll").readyState >= 3);
           const ad = page.locator("#preroll");
           await ad.evaluate(video => video.play().catch(() => {}));
           assert.equal(await ad.evaluate(video => video.paused), true);
           await ad.click();
-          await page.waitForFunction(() => document.getElementById("preroll").currentTime > 0);
+          await page.waitForFunction(() => {
+            const video = document.getElementById("preroll");
+            return video.dataset.started === "true" && !video.paused && video.currentTime > 0;
+          });
           await page.evaluate(async kind => {
             const ad = document.getElementById("preroll");
             const media = document.getElementById("media");
