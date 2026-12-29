@@ -3,7 +3,7 @@ const YTAPSiteRulesStrings = {
   en: {
     siteLibraryTitle: "Website library",
     siteCheckboxLabel: (v) => `Block video autoplay on ${v}`,
-    siteDefaultHelp: "When off, only websites with blocking enabled in your library are covered. YouTube, YouTube Music, Twitch, and Kick use their own switches.",
+    siteDefaultHelp: "When this is off, autoplay is blocked only on sites whose switch is on in your library. YouTube, YouTube Music, Twitch, and Kick use their own switches.",
     siteRuleDuplicate: "This website is already in your library.",
     siteParentException: (v) => `Turn on blocking for ${v} first. Its exception also covers this subdomain.`,
     siteSearchLabel: "Search websites",
@@ -27,7 +27,7 @@ const YTAPSiteRulesStrings = {
   fr: {
     siteLibraryTitle: "Bibliothèque de sites",
     siteCheckboxLabel: (v) => `Bloquer la lecture automatique des vidéos sur ${v}`,
-    siteDefaultHelp: "Si cette option est désactivée, seuls les sites dont le blocage est activé dans la bibliothèque sont protégés. YouTube, YouTube Music, Twitch et Kick ont leurs propres interrupteurs.",
+    siteDefaultHelp: "Si cette option est désactivée, la lecture automatique est bloquée uniquement sur les sites dont l’interrupteur est activé dans la bibliothèque. YouTube, YouTube Music, Twitch et Kick ont leurs propres interrupteurs.",
     siteRuleDuplicate: "Ce site est déjà dans votre bibliothèque.",
     siteParentException: (v) => `Activez d’abord le blocage pour ${v}. Son exception couvre aussi ce sous-domaine.`,
     siteSearchLabel: "Rechercher des sites",
@@ -51,7 +51,7 @@ const YTAPSiteRulesStrings = {
   de: {
     siteLibraryTitle: "Website-Bibliothek",
     siteCheckboxLabel: (v) => `Video-Autoplay auf ${v} blockieren`,
-    siteDefaultHelp: "Wenn deaktiviert, werden nur Websites mit aktivierter Blockierung in deiner Bibliothek geschützt. YouTube, YouTube Music, Twitch und Kick haben eigene Schalter.",
+    siteDefaultHelp: "Ist diese Option aus, wird Autoplay nur für Websites blockiert, deren Schalter in deiner Bibliothek eingeschaltet ist. YouTube, YouTube Music, Twitch und Kick haben eigene Schalter.",
     siteRuleDuplicate: "Diese Website ist bereits in deiner Bibliothek.",
     siteParentException: (v) => `Aktiviere zuerst die Blockierung für ${v}. Die Ausnahme gilt auch für diese Subdomain.`,
     siteSearchLabel: "Websites suchen",
@@ -75,7 +75,7 @@ const YTAPSiteRulesStrings = {
   es: {
     siteLibraryTitle: "Biblioteca de sitios",
     siteCheckboxLabel: (v) => `Bloquear la reproducción automática de vídeos en ${v}`,
-    siteDefaultHelp: "Si se desactiva, solo se protegen los sitios con el bloqueo activado en tu biblioteca. YouTube, YouTube Music, Twitch y Kick tienen sus propios interruptores.",
+    siteDefaultHelp: "Si desactivas esta opción, solo se bloquea la reproducción automática en los sitios cuyo interruptor está activado en la biblioteca. YouTube, YouTube Music, Twitch y Kick tienen sus propios interruptores.",
     siteRuleDuplicate: "Este sitio ya está en tu biblioteca.",
     siteParentException: (v) => `Activa primero el bloqueo para ${v}. Su excepción también se aplica a este subdominio.`,
     siteSearchLabel: "Buscar sitios",
@@ -99,7 +99,7 @@ const YTAPSiteRulesStrings = {
   uk: {
     siteLibraryTitle: "Бібліотека сайтів",
     siteCheckboxLabel: (v) => `Блокувати автовідтворення відео на ${v}`,
-    siteDefaultHelp: "Якщо вимкнено, блокування діє лише на сайтах з увімкненим перемикачем у бібліотеці. Для YouTube, YouTube Music, Twitch і Kick є окремі перемикачі.",
+    siteDefaultHelp: "Якщо вимкнути цю опцію, розширення блокуватиме автовідтворення лише на сайтах з увімкненим перемикачем у бібліотеці. Для YouTube, YouTube Music, Twitch і Kick є окремі перемикачі.",
     siteRuleDuplicate: "Цей сайт уже є в бібліотеці.",
     siteParentException: (v) => `Спочатку ввімкни блокування для ${v}. Його виняток діє й на цей піддомен.`,
     siteSearchLabel: "Пошук сайтів",
@@ -123,7 +123,7 @@ const YTAPSiteRulesStrings = {
   ru: {
     siteLibraryTitle: "Библиотека сайтов",
     siteCheckboxLabel: (v) => `Блокировать автовоспроизведение видео на ${v}`,
-    siteDefaultHelp: "Если выключено, блокировка действует только на сайты с включённой блокировкой в библиотеке. Для YouTube, YouTube Music, Twitch и Kick есть отдельные переключатели.",
+    siteDefaultHelp: "Если выключить эту настройку, расширение будет блокировать автовоспроизведение только на сайтах с включённым переключателем в библиотеке. Для YouTube, YouTube Music, Twitch и Kick есть отдельные переключатели.",
     siteRuleDuplicate: "Этот сайт уже есть в библиотеке.",
     siteParentException: (v) => `Сначала включи блокировку для ${v}. Его исключение действует и на этот поддомен.`,
     siteSearchLabel: "Поиск сайтов",

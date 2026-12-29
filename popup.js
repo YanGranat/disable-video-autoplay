@@ -32,15 +32,7 @@ async function recoverSettingsError(error, source) {
   if (source?.id === "channelInputError") setStatus("");
   if (source?.id === "status") setStatus("");
   showSettingsError(t, source);
-  if (error?.code === "SETTINGS_ITEM_TOO_LARGE") {
-    if (error.settingKey === "allowlist") {
-      const message = $("channelInputError");
-      message.setAttribute("data-i18n", "listFull");
-      message.textContent = t("listFull");
-      message.hidden = false;
-      $("newItem").setAttribute("aria-invalid", "true");
-    }
-  }
+  if (error?.code === "SETTINGS_ITEM_TOO_LARGE" && error.settingKey === "allowlist") setChannelError("listFull");
 }
 
 async function renderSettings(data) {
@@ -50,7 +42,7 @@ async function renderSettings(data) {
 
   const uiLanguage = data.uiLanguage || "auto";
   const language = resolveUiLanguage(uiLanguage);
-  if (language !== currentLang) setStatus("");
+  if (language !== currentLang && !$("status").getAttribute("data-i18n")) setStatus("");
   currentLang = language;
   t = makeTranslator(YTAPStrings, currentLang);
   document.documentElement.lang = currentLang;
@@ -126,7 +118,7 @@ function renderList(items) {
     btn.className = "btn-remove";
     btn.textContent = t("removeTitle");
     btn.title = t("removeTitle");
-    btn.setAttribute("aria-label", `${t("removeTitle")}: ${item}`);
+    btn.setAttribute("aria-label", `${t("removeTitle")}: ${span.textContent}`);
     btn.addEventListener("click", safeAction(async () => {
       await YTAPSettingsStore.updateList("allowlist", (items) => (items || []).map(normalizeChannel).filter((x) => x && x !== item));
       await load();
@@ -166,14 +158,20 @@ async function changeCurrentSite(event) {
   }
 }
 
+function setChannelError(key = "") {
+  const message = $("channelInputError");
+  $("newItem").setAttribute("aria-invalid", String(!!key));
+  message.hidden = !key;
+  if (key) message.setAttribute("data-i18n", key);
+  else message.removeAttribute("data-i18n");
+  message.textContent = key ? t(key) : "";
+}
+
 async function addItem() {
   if (channelPending) return;
   const input = $("newItem");
   const value = normalizeChannel(input.value);
-  input.setAttribute("aria-invalid", value ? "false" : "true");
-  $("channelInputError").hidden = !!value;
-  $("channelInputError").setAttribute("data-i18n", "channelInputInvalid");
-  $("channelInputError").textContent = value ? "" : t("channelInputInvalid");
+  setChannelError(value ? "" : "channelInputInvalid");
   if (!value) {
     input.focus();
     return;
@@ -185,9 +183,7 @@ async function addItem() {
     let resolved;
     try { resolved = await YTAPChannelInput.resolve(value); }
     catch {
-      $("channelInputError").hidden = false;
-      $("channelInputError").setAttribute("data-i18n", "channelResolveFailed");
-      $("channelInputError").textContent = t("channelResolveFailed");
+      if (normalizeChannel(input.value) === value) setChannelError("channelResolveFailed");
       setStatus("");
       return;
     }
@@ -254,7 +250,7 @@ async function addCurrentChannel() {
     });
     await load();
 
-    setStatus(t(next === null ? "statusDuplicate" : "statusAllowlisted", channel));
+    setStatus(t(next === null ? "statusDuplicate" : "statusAllowlisted", decodeURIComponent(value)));
   } finally {
     setChannelPending(false);
   }
@@ -270,12 +266,7 @@ $("applyToKick").addEventListener("change", safeAction(saveFlags));
 $("applyToOtherSites").addEventListener("change", safeAction(saveFlags));
 $("ignoreMiniplayer").addEventListener("change", safeAction(saveFlags));
 $("addBtn").addEventListener("click", safeAction(addItem, "channelInputError"));
-$("newItem").addEventListener("input", () => {
-  $("newItem").setAttribute("aria-invalid", "false");
-  $("channelInputError").hidden = true;
-  $("channelInputError").textContent = "";
-  $("channelInputError").removeAttribute("data-i18n");
-});
+$("newItem").addEventListener("input", () => setChannelError());
 $("addCurrentBtn").addEventListener("click", safeAction(addCurrentChannel, "status"));
 $("currentSiteBlocking").addEventListener("change", safeAction(changeCurrentSite, "siteLibraryStatus"));
 $("newItem").addEventListener("keydown", (e) => {

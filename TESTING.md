@@ -84,7 +84,7 @@ Check that blocking starts off and follows its own switch in the popup and optio
 ## Twitch and Kick
 
 1. Check that both switches start on in a fresh profile. Updating an existing installation must preserve both choices, including unset values. Enable the platform's dedicated switch for the remaining checks.
-2. Open a channel: autoplay must be blocked and the stopped Twitch player must show Play, not Pause.
+2. Open a channel. Verify that playback stays paused until a deliberate Play action. Press the volume and settings controls first: neither may start the stream.
 3. Press the video or Play control once while the stream is still becoming ready: playback must start promptly without repeated visible Play/Pause toggles.
 4. Repeat with an already ready stream: the site's successful first start must not receive a duplicate retry.
 5. From a playing Twitch channel, open the directory: the same stream should continue. Navigate to the homepage or a different channel without reloading: autoplay must be blocked again.
@@ -113,6 +113,7 @@ Check that blocking starts off and follows its own switch in the popup and optio
 17. With global coverage on, turn blocking off for the current site. Confirm that the exception also covers its subdomains and accessible embedded players, while other sites remain covered. Remove the exception and verify that coverage returns. Repeat with global coverage off and a parent-domain library rule.
 18. After blocking a generic video, click cookie-consent, Close, and text overlays above it. Neither delayed recovery nor a later site-owned `play()` may use that input. A real video surface or labelled Play control must still work.
 19. Start playback while protection is off, then enable the master or platform switch. Existing playback on the current route must continue; a separate generic video and a subsequent route must remain protected. Repeat after navigating and starting another video while protection is still off.
+20. Start a player with a Google IMA preroll. After the ad ends, the selected video should play without another click. An unrelated video must remain paused.
 
 ## Optional Stop mode
 
@@ -128,7 +129,7 @@ Check that blocking starts off and follows its own switch in the popup and optio
 
    - Keep both windows open, change different switches in each, then reopen them: both changes must remain saved.
    - Toggle the same switch twice quickly: its final visible state must match its saved state.
-   - Rapidly turn the master switch off and back on: the current-site summary must match the final switch, even if active-tab replies arrive out of order (covered by the automated UI test).
+   - Rapidly turn the master switch off and back on: the current-site switch must match the saved rule or default, even if active-tab replies arrive out of order (covered by the automated UI test).
    - On a generic website, turn off the master switch: website-library switches must be disabled without losing their saved values.
    - On an unsaved website, switch off blocking once. A single unchecked rule should appear in the library. With global blocking off, try the reverse on another unsaved website.
    - Check the **Video not playing?** link. Only the extension version should be filled in; no website or settings should be included.
@@ -143,10 +144,10 @@ Check that blocking starts off and follows its own switch in the popup and optio
 6. A root-only gesture must retain `path=html` or `path=body>html`, not `path=none`. An unmatched pointer over a YouTube video's bounds must also retain path length, button/type, window focus, hit-target classification, and viewport-scrollbar status. Neither that pointer nor the diagnostic hit test may release autoplay protection; the next genuine player click must still start playback normally.
 7. Simulate a rejected settings write: show a translated error, reload saved checkbox values, retain unsaved input, and keep add/remove controls usable. A successful retry must hide the error.
 
-   - Enter an invalid channel value, then correct it to an @handle or channel URL. The error must appear beside the retained input and clear after correction. Check Unicode handles as well.
+   - Enter an invalid channel value, then correct it to an @handle or channel URL. The error must appear beside the retained input and clear after correction. Check that the handle is readable in the confirmation and the Remove button’s accessible name, including non-ASCII characters. After successful submission, change the language. The input must have no lingering error description.
    - Restart the background worker with the master switch off. Its toolbar icon must return to the disabled appearance without another toggle.
 8. Geometry not measured for that platform must show `overVideoRect=unknown`, not `false`. Recovery scheduling and execution must retain `mediaId` and `pointerSeq` in plain text, and the input summary must retain `playLike`/`nonPlayLike` without exposing labels.
-9. Replace a temporary status message before it expires: the previous timer must not clear the new message or another status area. Popup messages last 3500 ms and options messages last 4000 ms. Free-form channel input must stay redacted in popup logs even without a recognized channel-path prefix.
+9. Replace a temporary status message before it expires: the previous timer must not clear the new message or another status area. Channel messages last 3500 ms and transient website messages last 4000 ms on both screens. Free-form channel input must stay redacted in popup logs even without a recognized channel-path prefix.
 10. Click the text label of each switch. With the master off, dependent controls must be disabled and dimmed without losing their values. Language controls, advanced settings, and the debug control in advanced settings remain available. Keep two settings windows open: flag, list, and language changes must appear without reopening either window or clearing drafts. While a popup flag is being saved, the current-site card must stay visible and the scroll position must not jump because the card was temporarily removed.
 11. Reject malformed domains, bare public suffixes (`com`, `co.uk`), and private suffixes (`github.io`); accept valid domains, IDNs, IP addresses, and localhost. Reject overlong channel handles without stretching the popup. Resolve a legacy channel URL, then retry with the network unavailable: show a translated error and keep the input. Read an unavailable current channel: show a useful recovery instruction, not the raw browser error.
 12. With Debug off, `ytap-config` must not contain `extensionVersion`. Ordinary gestures must not emit `ytap-gesture`; a trusted primary YouTube watch-link activation must still provide target-specific navigation intent.
@@ -155,7 +156,7 @@ Check that blocking starts off and follows its own switch in the popup and optio
 
 ## Optional visibility behavior
 
-1. On a covered site, enable **Pause when tab is hidden** and **Resume when tab is focused**, start a video manually, then switch away and back. It must pause and resume once.
+1. On a covered site, enable **Pause when tab is hidden** and **Resume when tab becomes visible**, start a video manually, then switch away and back. It must pause and resume once.
 2. Turn off the master switch or the dedicated Twitch/Kick switch for that site. Switching tabs must no longer pause or resume its video.
 3. Pause manually before hiding the tab. Returning must leave the video paused, with or without **Pause when tab is hidden** enabled.
 4. Repeat with multiple videos, a channel exception, and a source or route change while hidden. Resume only the same manually started video actually paused by the extension; do not resume replaced or automatically started media.

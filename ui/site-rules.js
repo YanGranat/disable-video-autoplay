@@ -196,7 +196,11 @@ function createSiteRulesView({ translate, reload, safeAction }) {
       }
     } catch (error) {
       if (error.code !== "SITE_RULE_CHANGED") throw error;
-      if (removal === entry) { clearUndo(); status(t("siteUndoChanged"), { persistent: true }); }
+      if (removal === entry) {
+        clearUndo();
+        validation = { key: "siteUndoChanged", args: [] };
+        status(t(validation.key), { persistent: true });
+      }
     } finally {
       entry.pending = false;
       undoButton.setAttribute("aria-busy", "false");

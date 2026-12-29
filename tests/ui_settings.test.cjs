@@ -334,6 +334,32 @@ test("channel errors preserve their meaning across settings and language changes
   assert.equal(error.textContent, dictionaries.de.channelInputInvalid);
 });
 
+test("successful channel input clears the accessible error and keeps the readable handle", async () => {
+  const ui = await createHarness("popup");
+  await ui.input("newItem", "@caf\u00e9");
+  await ui.click("addBtn");
+  ui.externalChange("uiLanguage", "fr");
+  await flushMicrotasks();
+  const error = ui.elements.get("channelInputError");
+  assert.equal(error.hidden, true);
+  assert.equal(error.textContent, "");
+  const row = ui.elements.get("list").children[0];
+  assert.equal(row.children[0].textContent, "/@caf\u00e9");
+  assert.equal(row.lastElementChild.getAttribute("aria-label"), "Supprimer: /@caf\u00e9");
+});
+
+test("the current channel confirmation displays the same name as its list entry", async () => {
+  const ui = await createHarness("popup");
+  ui.setTabUrl("https://www.youtube.com/watch?v=example");
+  ui.context.chrome.tabs.sendMessage = async () => ({ channel: "/@caf%c3%a9" });
+  ui.externalChange("uiLanguage", "en");
+  await flushMicrotasks();
+  for (const action of ["Allowlisted", "Already added"]) {
+    await ui.click("addCurrentBtn");
+    assert.equal(ui.elements.get("status").textContent, action + ": /@caf\u00e9");
+  }
+});
+
 test("status messages keep independent timers and replace or clear old messages", () => {
   const elements = new Map([["first", new FakeElement()], ["second", new FakeElement()]]);
   const timers = new Map();
@@ -557,6 +583,20 @@ test("channel lookup admits one request, keeps a newer draft and releases busy s
   assert.equal(ui.elements.get("addBtn").getAttribute("aria-busy"), "false");
 });
 
+test("a late lookup failure does not invalidate a newer channel draft", async () => {
+  const ui = await createHarness("popup");
+  ui.deferChannels();
+  await ui.input("newItem", "/c/example");
+  const request = ui.click("addBtn");
+  await flushMicrotasks();
+  await ui.input("newItem", "@newdraft");
+  ui.pendingChannels[0]({ ok: false });
+  await request;
+  assert.equal(ui.elements.get("newItem").value, "@newdraft");
+  assert.equal(ui.elements.get("channelInputError").textContent, "");
+  assert.equal(ui.elements.get("newItem").getAttribute("aria-invalid"), "false");
+});
+
 test("failed channel lookup can be retried and duplicate channels do not claim a new write", async () => {
   const ui = await createHarness("popup", { allowlist: ["/@example"] });
   await ui.input("newItem", "/c/example");
@@ -695,6 +735,9 @@ for (const surface of ["popup", "options"]) {
     assert.deepEqual(stored.siteLibrary, []);
     assert.deepEqual(stored.siteExclusions, ["video.example.com"]);
     assert.match(ui.elements.get("siteLibraryStatus").textContent, /have changed/);
+    ui.externalChange("uiLanguage", "fr");
+    await flushMicrotasks();
+    assert.equal(ui.elements.get("siteLibraryStatus").textContent, vm.runInContext("YTAPStrings.fr.siteUndoChanged", ui.context));
   });
 }
 

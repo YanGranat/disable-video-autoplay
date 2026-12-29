@@ -17,9 +17,9 @@ A Chrome extension that blocks video autoplay on YouTube, Twitch, Kick, and othe
 - Use standard pause behavior or an optional stop mode that also attempts to stop buffering. Audio elements are not blocked.
 - Optionally pause video when its tab is hidden and resume it when the tab becomes visible again. A video in picture-in-picture keeps playing.
 
-The popup provides platform switches, channel exceptions, current-site controls, and the full website rule list. Advanced settings include additional playback and tab preferences. Settings are saved through Chrome Sync.
+On a site without a saved rule, use the **Current site** switch in the popup. The site moves into the website library, where you can change or remove the rule. Chrome Sync can keep your settings in sync across devices.
 
-<img src="docs/screenshots/popup.png" alt="Extension popup with platform switches and website controls" width="355" />
+<img src="docs/screenshots/popup.png" alt="Popup with platform switches, the current site, and saved website rules" width="340" />
 
 <details>
 <summary>Advanced settings and website rules</summary>
