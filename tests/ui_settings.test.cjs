@@ -909,7 +909,7 @@ test("the support link pre-fills only the extension version and empty fields", a
   const ui = await createHarness("popup", { debug: true, siteLibrary: ["video.example"] });
   const issue = new URL(ui.elements.get("reportPlaybackIssue").href);
   assert.equal(issue.origin, "https://github.com");
-  assert.match(issue.pathname, /\/issues\/new$/);
+  assert.equal(issue.pathname, "/YanGranat/disable-video-autoplay/issues/new");
   assert.deepEqual([...issue.searchParams.keys()], ["body"]);
   assert.match(issue.searchParams.get("body"), /^Extension version: test\s+Website:\s+What happened:\s*$/);
 });

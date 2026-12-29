@@ -274,7 +274,7 @@ $("newItem").addEventListener("keydown", (e) => {
 });
 
 (() => {
-  const issue = new URL("https://github.com/YanGranat/disable_video_autoplay/issues/new");
+  const issue = new URL("https://github.com/YanGranat/disable-video-autoplay/issues/new");
   issue.searchParams.set("body", `Extension version: ${chrome.runtime.getManifest().version}\n\nWebsite: \n\nWhat happened: `);
   $("reportPlaybackIssue").href = issue.href;
   const link = $("openOptions");

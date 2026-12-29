@@ -951,7 +951,9 @@ test("installed extension preserves media and settings contracts in Chromium", {
       const sites = await worker.evaluate(async () => (await chrome.storage.sync.get("siteLibrary")).siteLibrary);
       assert.deepEqual(sites.sort(), ["alpha.example", "beta.example", "gamma.example"]);
       assert.equal(await page.locator("#siteFilter").inputValue(), "alpha");
-      assert.equal(await page.locator('.service-footer a', { hasText: "GitHub" }).getAttribute("href"), "https://github.com/YanGranat/disable_video_autoplay");
+      const repository = "https://github.com/YanGranat/disable-video-autoplay";
+      assert.equal(await page.locator('.service-footer a', { hasText: "GitHub" }).getAttribute("href"), repository);
+      assert.equal(await page.locator('.service-footer a[data-i18n="reportIssue"]').getAttribute("href"), repository + "/issues");
       const groups = await page.locator("main > section").evaluateAll(nodes => nodes.map(node => node.id));
       assert.equal(groups.indexOf("platforms") + 1, groups.indexOf("siteRules"));
     });
