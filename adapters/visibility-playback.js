@@ -1,6 +1,6 @@
 /* exported YTAPVisibilityPlayback */
 const YTAPVisibilityPlayback = Object.freeze({
-  install({ document, getConfig, isCovered, getScope, isMainVideo, isUserAllowedVideo, play, onAction }) {
+  install({ document, getConfig, isCovered, getScope, isMainVideo, isUserAllowedVideo, getContinuation, play, onAction }) {
     const manualStarts = new WeakMap();
     const pendingPauses = new Map();
     const observed = new WeakSet();
@@ -44,8 +44,11 @@ const YTAPVisibilityPlayback = Object.freeze({
         if (!config.pauseOnHidden) return;
         for (const video of document.querySelectorAll("video")) {
           if (video.paused || video.isConnected === false || document.pictureInPictureElement === video || !isMainVideo(video)) continue;
-          if (sameScope(manualStarts.get(video), scope)) {
-            pendingPauses.set(video, { ...scope, source: sourceState(video), expectPause: true });
+          const manual = sameScope(manualStarts.get(video), scope);
+          // Capture an uninterrupted session before our pause clears it.
+          const continuation = manual ? null : getContinuation(video, scope);
+          if (manual || continuation) {
+            pendingPauses.set(video, { ...scope, source: sourceState(video), expectPause: true, continuation });
           }
           try {
             video.pause();
@@ -62,10 +65,10 @@ const YTAPVisibilityPlayback = Object.freeze({
       if (!config.resumeOnVisible) return;
       for (const [video, pause] of pending) {
         if (!sameScope(pause, scope) || video.isConnected === false || !video.paused
-          || !isMainVideo(video) || !isUserAllowedVideo(video)) continue;
+          || !isMainVideo(video) || (!pause.continuation && !isUserAllowedVideo(video))) continue;
         const source = sourceState(video);
         if (source.length !== pause.source.length || source.some((value, index) => value !== pause.source[index])) continue;
-        play(video).catch(() => {});
+        play(video, pause.continuation).catch(() => {});
         onAction("visible → resume attempted", video);
       }
     });

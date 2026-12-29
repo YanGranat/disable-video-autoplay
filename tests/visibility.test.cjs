@@ -40,6 +40,32 @@ test("visibility resumes only playback actually paused by the extension", async 
   assert.equal(h.video.playCalls, plays + 1, "one hidden pause cannot resume twice");
 });
 
+for (const [hostname, destination] of [["video.example", "/chapter"], ["www.twitch.tv", "/directory"]]) {
+  test(`continued playback resumes after a tab switch on ${hostname}`, async () => {
+    const h = createHarness({ hostname, resumeOnVisible: true, pauseOnHidden: true });
+    await start(h);
+    h.video.dispatchEvent({ type: "playing" });
+    h.location.pathname = destination;
+    h.video.dispatchEvent({ type: "playing" });
+    await Promise.resolve();
+    assert.equal(h.video.paused, false, "playback must continue into the new view");
+    visibility(h, true);
+    assert.equal(h.video.paused, true);
+    h.video.dispatchEvent({ type: "pause" });
+    visibility(h, false);
+    assert.equal(h.video.paused, false, "only the extension-owned pause may be resumed");
+    h.video.dispatchEvent({ type: "playing" });
+    assert.equal(h.video.paused, false, "the playing guard must recognize the resumed session");
+    h.video.pause();
+    h.video.dispatchEvent({ type: "pause" });
+    visibility(h, true);
+    visibility(h, false);
+    assert.equal(h.video.paused, true);
+    await h.video.play();
+    assert.equal(h.video.paused, true, "manual pause ends the continuation");
+  });
+}
+
 test("visibility uses the manually playing video rather than the first element", async () => {
   const h = createHarness({ hostname: "video.example", resumeOnVisible: true, pauseOnHidden: true });
   const second = h.createVideo();
@@ -65,16 +91,21 @@ test("automatic channel exemptions do not count as manual visibility playback", 
   assert.equal(h.video.paused, true);
 });
 
-for (const cancellation of ["route", "source", "disconnect", "input", "pause"]) {
+for (const cancellation of ["route", "source", "source after navigation", "disconnect", "input", "pause"]) {
   test(`visibility recovery is cancelled by ${cancellation}`, async () => {
     const h = createHarness({ hostname: "video.example", resumeOnVisible: true, pauseOnHidden: true });
     await start(h);
+    if (cancellation === "source after navigation") {
+      h.video.dispatchEvent({ type: "playing" });
+      h.location.pathname = "/chapter";
+      h.video.dispatchEvent({ type: "playing" });
+    }
     visibility(h, true);
     const plays = h.video.playCalls;
     if (cancellation === "route") {
       h.location.pathname = "/another";
       h.location.href = "https://video.example/another";
-    } else if (cancellation === "source") h.video.src = "https://video.example/another.webm";
+    } else if (cancellation.startsWith("source")) h.video.src = "https://video.example/another.webm";
     else if (cancellation === "disconnect") h.video.isConnected = false;
     else if (cancellation === "input") h.windowTarget.dispatchEvent(trustedPlayerPointer(h.document.body));
     else {

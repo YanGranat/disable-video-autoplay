@@ -1001,6 +1001,13 @@ const YTAPPlayerDom = Object.freeze({
     ];
     const KICK_PLAYER_CONTAINER = KICK_PLAYER_SELECTORS.join(", ");
 
+    function streamPlayer(node) {
+      if (!isTwitchHost() && !isKickHost()) return null;
+      const selector = isKickHost() ? KICK_PLAYER_CONTAINER : TWITCH_PLAYER_SELECTORS.join(", ");
+      const root = node?.closest?.(selector);
+      return root?.tagName !== "VIDEO" && root?.querySelectorAll ? root : null;
+    }
+
     // Recognition, blocked-play result and input ownership describe one player
     // contract. Keep them together when introducing another controller variant.
     const profiles = Object.freeze({
@@ -1025,6 +1032,7 @@ const YTAPPlayerDom = Object.freeze({
         id: "kick", blockedPlay: "native-pause", inputMode: "fallback",
         isOnPlayer: (path) => isInPlayer(path, KICK_PLAYER_SELECTORS),
         isOnPlayControl: isKickPlayControl,
+        isNonPlayControl: isKickNonPlayControl,
       }),
       generic: Object.freeze({
         id: "generic", blockedPlay: "native-pause", inputMode: "fallback",
@@ -1162,26 +1170,18 @@ const YTAPPlayerDom = Object.freeze({
     }
 
     function isKickPlayControl(path) {
-      return path.some((n) => {
-        if (!n || n.nodeType !== 1) return false;
-        const isButton = n.tagName === "BUTTON" || n.getAttribute?.("role") === "button";
-        if (!isButton) return false;
-        const aria = (n.getAttribute?.("aria-label") || "").toLowerCase();
-        const dataTest = (n.getAttribute?.("data-test") || "").toLowerCase();
-        const dataTarget = (n.getAttribute?.("data-a-target") || "").toLowerCase();
-        const title = (n.getAttribute?.("title") || "").toLowerCase();
-        const looksLikePlay =
-          aria.includes("play") ||
-          aria.includes("pause") ||
-          title.includes("play") ||
-          title.includes("pause") ||
-          dataTest.includes("play") ||
-          dataTest.includes("pause") ||
-          dataTarget.includes("play") ||
-          dataTarget.includes("pause");
-        if (!looksLikePlay) return false;
-        return !!n.closest?.(KICK_PLAYER_CONTAINER);
-      });
+      const button = path.find(isButton);
+      return !!button?.closest?.(KICK_PLAYER_CONTAINER) && isGenericPlayControlPath([button]);
+    }
+
+    function isKickNonPlayControl(path) {
+      if (isGenericNonPlayControlPath(path)) return true;
+      const button = path.find(isButton);
+      if (!button || isGenericPlayControlPath([button])) return false;
+      // The portal also has an icon-only Play button. Keep it site-controlled,
+      // but don't treat a labelled toolbar action as a playback surface.
+      return !!(button.getAttribute?.("aria-label") || button.getAttribute?.("title")
+        || button.getAttribute?.("data-test") || button.getAttribute?.("data-a-target"));
     }
 
     function isCustomYouTubePlayControl(path) {
@@ -1209,6 +1209,35 @@ const YTAPPlayerDom = Object.freeze({
       return path.some((node) => node?.nodeType === 1
         && (nodeMatches(node, YOUTUBE_CUSTOM_CONTROLS)
           || node.closest?.(YOUTUBE_CUSTOM_CONTAINER)));
+    }
+
+    // An IMA preroll uses a separate media element. Match its bridge and
+    // the single underlying content video while the ad layer is still visible.
+    function prerollContent(ad) {
+      for (let layer = ad.parentElement; layer && layer !== document.body; layer = layer.parentElement) {
+        let player = layer.parentElement;
+        if (!player || player === document.body) break;
+        if (!Array.from(layer.children).some(child => child.tagName === "IFRAME"
+          && child.src.startsWith("https://imasdk.googleapis.com/js/core/bridge"))) continue;
+        // The bridge may be nested in a separate ad slot. Never search
+        // beyond that slot's player or through the entire document.
+        const outsideLayer = el => !layer.contains(el);
+        let content = Array.from(player.querySelectorAll("video")).filter(outsideLayer);
+        if (!content.length && player.parentElement && player.parentElement !== document.body) {
+          player = player.parentElement;
+          content = Array.from(player.querySelectorAll("video")).filter(outsideLayer);
+        }
+        if (content.length !== 1) return null;
+        const video = content[0];
+        if (!video.paused || !video.currentSrc) return null;
+        const rect = video.getBoundingClientRect();
+        const cover = ad.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        if (!rect.width || !rect.height || x < cover.left || x >= cover.right || y < cover.top || y >= cover.bottom) return null;
+        return { video, player, layer };
+      }
+      return null;
     }
 
     function genericGesturePathSummary(path) {
@@ -1338,6 +1367,7 @@ const YTAPPlayerDom = Object.freeze({
         node.getAttribute?.("data-plyr"),
         node.getAttribute?.("data-testid"),
         node.getAttribute?.("data-test"),
+        node.getAttribute?.("data-a-target"),
         node.id,
         typeof node.className === "string" ? node.className : "",
       ];
@@ -1354,7 +1384,10 @@ const YTAPPlayerDom = Object.freeze({
     }
 
     function isGenericPlayControlPath(path) {
+      // A wrapper such as .play-area describes the player, not a nested button.
+      const buttonIndex = path.findIndex(isButton);
       for (let index = 0; index < path.length && index < 6; index += 1) {
+        if (buttonIndex >= 0 && index > buttonIndex) break;
         const node = path[index];
         if (node?.tagName === "BODY" || node?.tagName === "HTML") break;
         const text = genericControlText(node);
@@ -1415,7 +1448,7 @@ const YTAPPlayerDom = Object.freeze({
 
     return Object.freeze({
       isOnPlayer, isOnPlayControl, isNonPlayControlPath, isAudioControlPath, profileForInput, profileForPlayback, youtubeContentState, youtubeDiagnosticState, genericGesturePathSummary, clickLooksLikePlaybackIntent,
-      isGenericPlayControlPath, isGenericNonPlayControlPath, genericControllerTarget,
+      isGenericPlayControlPath, isGenericNonPlayControlPath, genericControllerTarget, prerollContent, streamPlayer,
       isKickPlayerFocused: (node) => !!node?.closest?.(KICK_PLAYER_CONTAINER),
     });
   },
@@ -1424,7 +1457,7 @@ const YTAPPlayerDom = Object.freeze({
 // Source: adapters/visibility-playback.js
 /* exported YTAPVisibilityPlayback */
 const YTAPVisibilityPlayback = Object.freeze({
-  install({ document, getConfig, isCovered, getScope, isMainVideo, isUserAllowedVideo, play, onAction }) {
+  install({ document, getConfig, isCovered, getScope, isMainVideo, isUserAllowedVideo, getContinuation, play, onAction }) {
     const manualStarts = new WeakMap();
     const pendingPauses = new Map();
     const observed = new WeakSet();
@@ -1468,8 +1501,11 @@ const YTAPVisibilityPlayback = Object.freeze({
         if (!config.pauseOnHidden) return;
         for (const video of document.querySelectorAll("video")) {
           if (video.paused || video.isConnected === false || document.pictureInPictureElement === video || !isMainVideo(video)) continue;
-          if (sameScope(manualStarts.get(video), scope)) {
-            pendingPauses.set(video, { ...scope, source: sourceState(video), expectPause: true });
+          const manual = sameScope(manualStarts.get(video), scope);
+          // Capture an uninterrupted session before our pause clears it.
+          const continuation = manual ? null : getContinuation(video, scope);
+          if (manual || continuation) {
+            pendingPauses.set(video, { ...scope, source: sourceState(video), expectPause: true, continuation });
           }
           try {
             video.pause();
@@ -1486,10 +1522,10 @@ const YTAPVisibilityPlayback = Object.freeze({
       if (!config.resumeOnVisible) return;
       for (const [video, pause] of pending) {
         if (!sameScope(pause, scope) || video.isConnected === false || !video.paused
-          || !isMainVideo(video) || !isUserAllowedVideo(video)) continue;
+          || !isMainVideo(video) || (!pause.continuation && !isUserAllowedVideo(video))) continue;
         const source = sourceState(video);
         if (source.length !== pause.source.length || source.some((value, index) => value !== pause.source[index])) continue;
-        play(video).catch(() => {});
+        play(video, pause.continuation).catch(() => {});
         onAction("visible → resume attempted", video);
       }
     });
@@ -1700,7 +1736,9 @@ const YTAPYouTubeChannel = (() => {
   const tracedVideos = new WeakSet();
   const guardedVideos = new WeakSet();
   const userAllowedVideoRoutes = new WeakMap();
+  const userAllowedStreamPlayers = new WeakMap();
   const activeSources = new WeakMap();
+  let prerollStarts = new WeakMap();
   const videoPlayAttemptCounts = new WeakMap();
   const autoplayInterventionRoutes = new WeakMap();
   const mediaDebugIds = new WeakMap();
@@ -1772,10 +1810,18 @@ const YTAPYouTubeChannel = (() => {
     document,
     getConfig: () => cfg,
     isCovered: () => cfg.settingsReady && shouldArmForUrl(),
-    getScope: () => syncMediaRouteScope("visibility"),
+    getScope: () => {
+      syncDedicatedRoute("visibility");
+      return syncMediaRouteScope("visibility");
+    },
     isMainVideo,
     isUserAllowedVideo,
-    play: (video) => originalPlay.call(video),
+    getContinuation: continuedSource,
+    play: (video, continuation) => {
+      const request = originalPlay.call(video);
+      if (continuation && !video.paused) activeSources.set(video, continuation);
+      return request;
+    },
     onAction: (action, video) => {
       playbackDiagnostics.recordAction(video, "visibility");
       log(`visibilitychange: ${action}`, `mediaId=${mediaDebugId(video)}`);
@@ -1877,6 +1923,7 @@ const YTAPYouTubeChannel = (() => {
       generation: mediaRouteScope.generation + 1,
     };
     mediaEvidence.reset(mediaRouteScope);
+    prerollStarts = new WeakMap();
     if (previousRouteKey) {
       gesture.lastAnyAt = 0;
       gesture.lastPlayerAt = 0;
@@ -1940,26 +1987,53 @@ const YTAPYouTubeChannel = (() => {
 
   // A seek can fire another playing event after an SPA URL change. Carry
   // uninterrupted playback, never a grant to start a new video on that page.
-  function continuesActiveSource(video, scope) {
+  function continuedSource(video, scope) {
     const active = activeSources.get(video);
-    if (!active) return false;
+    if (!active) return null;
     if (video.paused || video.ended || video.isConnected === false
       || active.currentSrc !== video.currentSrc || active.src !== video.src
       || active.srcObject !== video.srcObject || scope.generation > active.generation + 1
       || (isTwitchHost() && !/^\/(directory|browse)(\/|$)/.test(pageContext.getRuntimeLocation().pathname))) {
       activeSources.delete(video);
-      return false;
+      return null;
     }
     active.generation = scope.generation;
-    return true;
+    return active;
   }
 
   function isUserAllowedVideo(video) {
     if (!video) return false;
     if (!isOtherSite() && state.userStarted && state.userStartedRouteKey === currentRouteKey()) return true;
-    if (!isOtherSite() && !isTwitchHost()) return false;
+    if (!isOtherSite() && !isTwitchKickHost()) return false;
     const scope = syncMediaRouteScope("user-allow-check");
-    return userAllowedVideoRoutes.get(video) === scope || continuesActiveSource(video, scope);
+    return userAllowedVideoRoutes.get(video) === scope
+      || userAllowedStreamPlayers.get(streamPlayer(video)) === scope
+      || (!isKickHost() && !!continuedSource(video, scope));
+  }
+
+  function rememberPreroll(ad) {
+    if (!isOtherSite() || !state.armed || gesture.lastVideo !== ad) return;
+    const target = prerollContent(ad);
+    if (!target) return;
+    const { video, player, layer } = target;
+    prerollStarts.set(video, {
+      ad, player, layer, currentSrc: video.currentSrc, src: video.src, srcObject: video.srcObject,
+    });
+    flow("preroll started", `mediaId=${mediaDebugId(ad)}`, `contentId=${mediaDebugId(video)}`);
+  }
+
+  function consumePreroll(video) {
+    const pending = prerollStarts.get(video);
+    if (!pending) return;
+    prerollStarts.delete(video);
+    const { ad, player, layer } = pending;
+    // The SDK can unload the preroll before hiding its container.
+    const unloaded = !ad.readyState && !ad.getAttribute("src") && !ad.srcObject;
+    if (!state.armed || !video.isConnected || !player.contains(video) || layer.contains(video)
+      || video.currentSrc !== pending.currentSrc || video.src !== pending.src || video.srcObject !== pending.srcObject
+      || (!ad.ended && (!ad.paused || (!unloaded && ad.getBoundingClientRect().width > 0)))) return;
+    markUserStarted(video, "preroll-finished");
+    flow("preroll finished", `mediaId=${mediaDebugId(video)}`);
   }
 
   function markUserStarted(video, reason) {
@@ -1968,8 +2042,12 @@ const YTAPYouTubeChannel = (() => {
     }
     const mediaScope = syncMediaRouteScope("mark-user-started");
     visibilityPlayback.markManual(video, mediaScope);
-    if (isOtherSite() || isTwitchHost()) userAllowedVideoRoutes.set(video, mediaScope);
-    if (isOtherSite()) {
+    const player = streamPlayer(video);
+    if (isOtherSite() || isTwitchHost() || player) userAllowedVideoRoutes.set(video, mediaScope);
+    // A stream can swap media elements inside its player. This must not
+    // authorize a second player elsewhere on the same page.
+    if (player) userAllowedStreamPlayers.set(player, mediaScope);
+    if (isOtherSite() || player) {
       flow("user allowed video", { reason, routeKey: mediaScope.routeKey, generation: mediaScope.generation });
       return;
     }
@@ -2259,9 +2337,16 @@ const YTAPYouTubeChannel = (() => {
     return Array.from(document.querySelectorAll("video")).find((video) => !isUnmanagedVideo(video)) || null;
   }
 
+  function gestureMatchesVideo(video) {
+    if (gesture.lastVideo === video) return true;
+    if (isOtherSite()) return false;
+    const player = streamPlayer(gesture.lastVideo);
+    return !player || player === streamPlayer(video);
+  }
+
   function shouldAllowUserPlay(video) {
     const t = nowMs();
-    const sameMedia = !isOtherSite() || gesture.lastVideo === video;
+    const sameMedia = gestureMatchesVideo(video);
     if (!sameMedia) return false;
     const sameRoute = gesture.routeKey === currentRouteKey();
     if (!sameRoute) {
@@ -2283,6 +2368,7 @@ const YTAPYouTubeChannel = (() => {
     if (prev !== state.armed) flow("setArmed", `prev=${prev}`, `next=${nextArmed}`, `reason=${reason}`);
     if (!state.armed) {
       clearPendingVideoIntent("extension disarmed");
+      prerollStarts = new WeakMap();
       genericControllerInput = null;
     }
     updateVideoObserver();
@@ -2482,22 +2568,31 @@ const YTAPYouTubeChannel = (() => {
 
     video.addEventListener(
       "playing",
-      () => {
+      event => {
         enforcePlaybackGuard("playing-event");
-        if (!video.paused && video.currentSrc && userAllowedVideoRoutes.get(video) === mediaRouteScope) {
-          activeSources.set(video, {
-            generation: mediaRouteScope.generation,
-            currentSrc: video.currentSrc, src: video.src, srcObject: video.srcObject,
-          });
+        if (video.paused) return;
+        if (userAllowedStreamPlayers.get(streamPlayer(video)) === mediaRouteScope) {
+          // The stream controller replaced its media after the manual start.
+          visibilityPlayback.markManual(video, mediaRouteScope);
+          userAllowedVideoRoutes.set(video, mediaRouteScope);
         }
+        if (!video.currentSrc || isKickHost() || userAllowedVideoRoutes.get(video) !== mediaRouteScope) return;
+        activeSources.set(video, {
+          generation: mediaRouteScope.generation,
+          currentSrc: video.currentSrc, src: video.src, srcObject: video.srcObject,
+        });
+        if (event.isTrusted) rememberPreroll(video);
       },
       true
     );
-    video.addEventListener("pause", () => activeSources.delete(video), true);
+    video.addEventListener("pause", () => {
+      if (video.paused) activeSources.delete(video);
+    }, true);
 
     video.addEventListener(
       "emptied",
       () => {
+        prerollStarts.delete(video);
         activeSources.delete(video);
         if (pausedYouTubeVideoCarryover.video === video) {
           // YouTube may reuse this exact <video> during navigation and reset
@@ -2609,7 +2704,7 @@ const YTAPYouTubeChannel = (() => {
         && pendingAge >= 0 && pendingAge <= MS_YOUTUBE_CONTROLLER_INTENT,
       carryoverAllowed: carryover && shouldAllowPausedYouTubeCarryover(video),
       recentAreaClick: consumeGenericControllerInput(video, t)
-        || ((!isOtherSite() || gesture.lastVideo === video)
+        || (gestureMatchesVideo(video)
           && gesture.routeKey === currentRouteKey() && delta < MS_CLICK_IN_PLAYER_ALLOW_PLAY),
       userIntent: shouldAllowUserPlay(video),
     };
@@ -2766,6 +2861,7 @@ const YTAPYouTubeChannel = (() => {
     const seq = state.playSeq;
 
     const t = nowMs();
+    consumePreroll(this);
     consumePendingVideoIntent(this, `late-video-play#${seq}`);
     const facts = playRequestFacts(this, pausedCarryover, t);
     const decision = YTAPPlaybackPolicy.playRequest(facts);
@@ -2842,14 +2938,12 @@ const YTAPYouTubeChannel = (() => {
       `layout=${mediaLayoutSize(this)}`,
       `sourceId=${source.sourceId}`,
     ];
-    const interceptAction = isYouTubeHost() || isTwitchHost()
-      ? "block before native play()"
-      : "pause()";
+    const blockMode = blockedPlaybackMode();
+    const interceptAction = blockMode === "native-pause" ? "pause()" : "block before native play()";
     if (seq <= 3) info(`#${seq} → INTERCEPTING autoplay → ${interceptAction}`, ...interceptSummary);
     else log(`#${seq} → INTERCEPTING autoplay → ${interceptAction}`, ...interceptSummary);
     log("state after intercept", { pausedOnce: state.pausedOnce, lastAutopauseAt: gesture.lastAutopauseAt });
 
-    const blockMode = blockedPlaybackMode();
     if (blockMode === "hold") {
       flow("play() → HELD until settings are ready", { seq });
       return new Promise((resolve, reject) => {
@@ -2902,7 +2996,7 @@ const YTAPYouTubeChannel = (() => {
 
   const {
     isOnPlayer, isOnPlayControl, isNonPlayControlPath, isAudioControlPath, profileForInput, profileForPlayback, youtubeContentState, youtubeDiagnosticState, genericGesturePathSummary, clickLooksLikePlaybackIntent,
-    isGenericPlayControlPath, isGenericNonPlayControlPath, genericControllerTarget,
+    isGenericPlayControlPath, isGenericNonPlayControlPath, genericControllerTarget, prerollContent, streamPlayer,
     isKickPlayerFocused,
   } = YTAPPlayerDom.create({ document, isTwitchHost, isKickHost, isOtherSite, currentYouTubeVideoId });
 
@@ -2965,6 +3059,13 @@ const YTAPYouTubeChannel = (() => {
   function findInteractionVideo(e, path = []) {
     const pathVideo = path.find((node) => node instanceof HTMLVideoElement && !isUnmanagedVideo(node));
     if (pathVideo) return pathVideo;
+    if (isTwitchKickHost()) {
+      for (const node of path) {
+        const player = streamPlayer(node);
+        const local = player && Array.from(player.querySelectorAll("video")).find(isMainVideo);
+        if (local) return local;
+      }
+    }
     if (!isOtherSite()) return findMainVideo();
 
     // A labelled Play control may sit outside the video rectangle. Only that
@@ -3023,12 +3124,13 @@ const YTAPYouTubeChannel = (() => {
     return "";
   }
 
-  function findTwitchPlaybackControl() {
+  function findTwitchPlaybackControl(video) {
     if (!isTwitchHost()) return null;
-    const exact = document.querySelector?.("[data-a-target='player-play-pause-button']");
+    const root = streamPlayer(video) || document;
+    const exact = root.querySelector?.("[data-a-target='player-play-pause-button']");
     if (exact && typeof exact.click === "function") return exact;
 
-    const candidates = document.querySelectorAll?.(
+    const candidates = root.querySelectorAll?.(
       "[data-a-target='player-container'] button, .video-player button, .video-player__container button"
     );
     return Array.from(candidates || []).find((node) => isOnPlayControl([node]) && twitchPlaybackControlAction(node)) || null;
@@ -3102,7 +3204,7 @@ const YTAPYouTubeChannel = (() => {
       if (gesture.lastAnyAt !== gestureAt || !shouldArmForUrl() || !video.paused) return;
       if (getVideoPlayAttemptCount(video) !== playAttemptsBefore) return;
 
-      const target = findTwitchPlaybackControl() || pathTarget;
+      const target = findTwitchPlaybackControl(video) || pathTarget;
       const action = twitchPlaybackControlAction(target);
       if (!clickTwitchController(target, "recover-user-playback", { routeKey, attempt: recoveryAttempt + 1 })) {
         flow("Twitch controller recovery unavailable", { routeKey });
@@ -3281,15 +3383,21 @@ const YTAPYouTubeChannel = (() => {
     Promise.resolve(playPromise).then(() => report("resolved"), error => report("rejected", error));
   }
 
+  function keyboardVideo(e, path, focused) {
+    if (isTwitchKickHost()) return findInteractionVideo(e, path);
+    return isOtherSite() && focused instanceof HTMLVideoElement ? focused : null;
+  }
+
   function observeGesture(e, kind, path) {
     const trusted = e?.isTrusted === true;
     const nonPlayControl = kind === "pointerdown" && isNonPlayControlPath(path);
     const onPlayer = !nonPlayControl && isOnPlayer(path);
     const onPlayControl = !nonPlayControl && isOnPlayControl(path);
     const ae = document.activeElement;
-    const genericVideoFocus = kind === "keydown" && isOtherSite() && ae instanceof HTMLVideoElement;
     const inPlayerArea = kind === "pointerdown" && isClickInPlayerArea(e, path, kind);
-    const video = inPlayerArea ? findInteractionVideo(e, path) : genericVideoFocus ? ae : null;
+    const keyTarget = kind === "keydown" ? keyboardVideo(e, path, ae) : null;
+    const genericVideoFocus = !!keyTarget && isOtherSite();
+    const video = inPlayerArea ? findInteractionVideo(e, path) : keyTarget;
     const focusOk = !ae || ae === document.body || ae === document.documentElement
       || !!ae.closest?.("#movie_player, .html5-video-player");
     const focusedVideoPlayer = !nonPlayControl && !onPlayer && isVideoPage()
@@ -3303,7 +3411,7 @@ const YTAPYouTubeChannel = (() => {
       otherSite: isOtherSite(), hasVideo: !!video,
       delegated: inPlayerArea && profileForInput(path).inputMode === "delegate",
     });
-    return { trusted, nonPlayControl, onPlayer, onPlayControl, inPlayerArea, video, genericVideoFocus, intent };
+    return { trusted, nonPlayControl, onPlayer, onPlayControl, inPlayerArea, video, intent };
   }
 
   function inputDebugFields(e, capturedAt) {
@@ -3371,7 +3479,7 @@ const YTAPYouTubeChannel = (() => {
     gesture.routeKey = currentRouteKey();
     if (intent.player) gesture.lastPlayerAt = t;
     if (intent.playControl) gesture.lastPlayControlAt = t;
-    if (facts.genericVideoFocus) gesture.lastVideo = video;
+    if (kind === "keydown" && video) gesture.lastVideo = video;
     if (inPlayerArea) {
       gesture.lastInPlayerAreaAt = intent.rememberArea ? t : 0;
       gesture.lastVideo = video;
@@ -3443,7 +3551,7 @@ const YTAPYouTubeChannel = (() => {
       if ([target, document.activeElement].some((node) => node?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(node?.tagName || ""))) return;
       const k = (e.key || "").toLowerCase();
       // Space activates a focused button or link; K remains a media shortcut.
-      if (k === " " && (isYouTubeHost() || isTwitchHost()) && isNonPlayControlPath(e.composedPath?.() || [target])) {
+      if (k === " " && isDedicatedSpaHost() && isNonPlayControlPath(e.composedPath?.() || [target])) {
         if (e.isTrusted === true) pendingYouTubePlay = null;
         return;
       }

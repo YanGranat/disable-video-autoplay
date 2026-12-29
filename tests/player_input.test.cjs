@@ -86,6 +86,39 @@ test("a page shortcut cannot pick between two videos or survive the event", asyn
   }
 });
 
+test("a labelled auxiliary Kick button cannot trigger recovery or grant Play by keyboard", async () => {
+  for (const kind of ["click", "keydown"]) {
+    const h = createHarness({ hostname: "kick.com" });
+    await h.video.play();
+    assert.equal(h.video.paused, true);
+    const button = {
+      tagName: "BUTTON", nodeType: 1, closest: () => button,
+      getAttribute: name => name === "data-test" ? "player-follow-button" : name === "aria-label" ? "Follow" : "",
+    };
+    h.advanceTime(20);
+    h.document.activeElement = button;
+    h.windowTarget.dispatchEvent({ ...trustedExternalControlEvent(kind, button, [button]), key: " " });
+    await new Promise(resolve => setTimeout(resolve, 180));
+    assert.equal(h.video.paused, true, kind + " caused an extension start");
+    await h.video.play();
+    assert.equal(h.video.paused, true, kind + " authorized a site start");
+  }
+});
+
+test("an unrelated button inside a play-labelled wrapper cannot start a video", async () => {
+  const h = createHarness({ hostname: "video.example" });
+  await h.video.play();
+  assert.equal(h.video.paused, true);
+  const wrapper = { nodeType: 1, tagName: "DIV", className: "play-area", querySelectorAll: () => [h.video] };
+  const button = { nodeType: 1, tagName: "BUTTON", textContent: "Continue" };
+  h.advanceTime(10);
+  for (const type of ["pointerdown", "click"]) {
+    h.windowTarget.dispatchEvent(trustedExternalControlEvent(type, button, [button, wrapper]));
+  }
+  await h.video.play();
+  assert.equal(h.video.paused, true);
+});
+
 test("expired player gestures do not release autoplay", async () => {
   const h = createHarness({ hostname: "video.example" });
   await h.video.play();

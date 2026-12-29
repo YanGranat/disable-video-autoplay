@@ -27,6 +27,13 @@ const YTAPPlayerDom = Object.freeze({
     ];
     const KICK_PLAYER_CONTAINER = KICK_PLAYER_SELECTORS.join(", ");
 
+    function streamPlayer(node) {
+      if (!isTwitchHost() && !isKickHost()) return null;
+      const selector = isKickHost() ? KICK_PLAYER_CONTAINER : TWITCH_PLAYER_SELECTORS.join(", ");
+      const root = node?.closest?.(selector);
+      return root?.tagName !== "VIDEO" && root?.querySelectorAll ? root : null;
+    }
+
     // Recognition, blocked-play result and input ownership describe one player
     // contract. Keep them together when introducing another controller variant.
     const profiles = Object.freeze({
@@ -51,6 +58,7 @@ const YTAPPlayerDom = Object.freeze({
         id: "kick", blockedPlay: "native-pause", inputMode: "fallback",
         isOnPlayer: (path) => isInPlayer(path, KICK_PLAYER_SELECTORS),
         isOnPlayControl: isKickPlayControl,
+        isNonPlayControl: isKickNonPlayControl,
       }),
       generic: Object.freeze({
         id: "generic", blockedPlay: "native-pause", inputMode: "fallback",
@@ -188,26 +196,18 @@ const YTAPPlayerDom = Object.freeze({
     }
 
     function isKickPlayControl(path) {
-      return path.some((n) => {
-        if (!n || n.nodeType !== 1) return false;
-        const isButton = n.tagName === "BUTTON" || n.getAttribute?.("role") === "button";
-        if (!isButton) return false;
-        const aria = (n.getAttribute?.("aria-label") || "").toLowerCase();
-        const dataTest = (n.getAttribute?.("data-test") || "").toLowerCase();
-        const dataTarget = (n.getAttribute?.("data-a-target") || "").toLowerCase();
-        const title = (n.getAttribute?.("title") || "").toLowerCase();
-        const looksLikePlay =
-          aria.includes("play") ||
-          aria.includes("pause") ||
-          title.includes("play") ||
-          title.includes("pause") ||
-          dataTest.includes("play") ||
-          dataTest.includes("pause") ||
-          dataTarget.includes("play") ||
-          dataTarget.includes("pause");
-        if (!looksLikePlay) return false;
-        return !!n.closest?.(KICK_PLAYER_CONTAINER);
-      });
+      const button = path.find(isButton);
+      return !!button?.closest?.(KICK_PLAYER_CONTAINER) && isGenericPlayControlPath([button]);
+    }
+
+    function isKickNonPlayControl(path) {
+      if (isGenericNonPlayControlPath(path)) return true;
+      const button = path.find(isButton);
+      if (!button || isGenericPlayControlPath([button])) return false;
+      // The portal also has an icon-only Play button. Keep it site-controlled,
+      // but don't treat a labelled toolbar action as a playback surface.
+      return !!(button.getAttribute?.("aria-label") || button.getAttribute?.("title")
+        || button.getAttribute?.("data-test") || button.getAttribute?.("data-a-target"));
     }
 
     function isCustomYouTubePlayControl(path) {
@@ -235,6 +235,35 @@ const YTAPPlayerDom = Object.freeze({
       return path.some((node) => node?.nodeType === 1
         && (nodeMatches(node, YOUTUBE_CUSTOM_CONTROLS)
           || node.closest?.(YOUTUBE_CUSTOM_CONTAINER)));
+    }
+
+    // An IMA preroll uses a separate media element. Match its bridge and
+    // the single underlying content video while the ad layer is still visible.
+    function prerollContent(ad) {
+      for (let layer = ad.parentElement; layer && layer !== document.body; layer = layer.parentElement) {
+        let player = layer.parentElement;
+        if (!player || player === document.body) break;
+        if (!Array.from(layer.children).some(child => child.tagName === "IFRAME"
+          && child.src.startsWith("https://imasdk.googleapis.com/js/core/bridge"))) continue;
+        // The bridge may be nested in a separate ad slot. Never search
+        // beyond that slot's player or through the entire document.
+        const outsideLayer = el => !layer.contains(el);
+        let content = Array.from(player.querySelectorAll("video")).filter(outsideLayer);
+        if (!content.length && player.parentElement && player.parentElement !== document.body) {
+          player = player.parentElement;
+          content = Array.from(player.querySelectorAll("video")).filter(outsideLayer);
+        }
+        if (content.length !== 1) return null;
+        const video = content[0];
+        if (!video.paused || !video.currentSrc) return null;
+        const rect = video.getBoundingClientRect();
+        const cover = ad.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        if (!rect.width || !rect.height || x < cover.left || x >= cover.right || y < cover.top || y >= cover.bottom) return null;
+        return { video, player, layer };
+      }
+      return null;
     }
 
     function genericGesturePathSummary(path) {
@@ -364,6 +393,7 @@ const YTAPPlayerDom = Object.freeze({
         node.getAttribute?.("data-plyr"),
         node.getAttribute?.("data-testid"),
         node.getAttribute?.("data-test"),
+        node.getAttribute?.("data-a-target"),
         node.id,
         typeof node.className === "string" ? node.className : "",
       ];
@@ -380,7 +410,10 @@ const YTAPPlayerDom = Object.freeze({
     }
 
     function isGenericPlayControlPath(path) {
+      // A wrapper such as .play-area describes the player, not a nested button.
+      const buttonIndex = path.findIndex(isButton);
       for (let index = 0; index < path.length && index < 6; index += 1) {
+        if (buttonIndex >= 0 && index > buttonIndex) break;
         const node = path[index];
         if (node?.tagName === "BODY" || node?.tagName === "HTML") break;
         const text = genericControlText(node);
@@ -441,7 +474,7 @@ const YTAPPlayerDom = Object.freeze({
 
     return Object.freeze({
       isOnPlayer, isOnPlayControl, isNonPlayControlPath, isAudioControlPath, profileForInput, profileForPlayback, youtubeContentState, youtubeDiagnosticState, genericGesturePathSummary, clickLooksLikePlaybackIntent,
-      isGenericPlayControlPath, isGenericNonPlayControlPath, genericControllerTarget,
+      isGenericPlayControlPath, isGenericNonPlayControlPath, genericControllerTarget, prerollContent, streamPlayer,
       isKickPlayerFocused: (node) => !!node?.closest?.(KICK_PLAYER_CONTAINER),
     });
   },

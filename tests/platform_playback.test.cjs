@@ -75,6 +75,47 @@ function twitchButton(h, target) {
   };
 }
 
+for (const hostname of ["www.twitch.tv", "kick.com"]) {
+  test(`Play only authorizes the selected stream player on ${hostname}`, async () => {
+    const h = createHarness({ hostname, pathname: "/channel-a", pauseOnHidden: true, resumeOnVisible: true });
+    const selected = h.createVideo();
+    const first = { querySelectorAll: () => [h.video] };
+    const second = { querySelectorAll: () => [selected] };
+    h.video.closest = () => first;
+    selected.closest = () => second;
+    const control = twitchButton(h, "player-play-pause-button");
+    control.button.closest = () => second;
+    await h.video.play();
+    await selected.play();
+    h.advanceTime(10);
+    h.windowTarget.dispatchEvent(control.event("pointerdown"));
+    await h.video.play();
+    assert.equal(h.video.paused, true, "the first player cannot consume the second player's gesture");
+    await selected.play();
+    assert.equal(selected.paused, false);
+    h.advanceTime(5000);
+    await h.video.play();
+    assert.equal(h.video.paused, true, "a manual start must not unlock another player");
+    selected.isConnected = false;
+    const replacement = h.createVideo();
+    replacement.closest = () => second;
+    await replacement.play();
+    assert.equal(replacement.paused, false, "a stream can replace its media in the same player");
+    replacement.dispatchEvent({ type: "playing" });
+    h.document.querySelectorAll = selector => selector === "video" ? [h.video, replacement] : [];
+    h.document.hidden = true;
+    h.document.dispatchEvent({ type: "visibilitychange" });
+    assert.equal(replacement.paused, true);
+    h.document.hidden = false;
+    h.document.dispatchEvent({ type: "visibilitychange" });
+    assert.equal(replacement.paused, false, "the selected stream must still resume after a tab switch");
+    replacement.pause();
+    h.location.pathname = "/channel-b";
+    await replacement.play();
+    assert.equal(replacement.paused, true, "the replacement cannot inherit access on a different channel");
+  });
+}
+
 test("Twitch toolbar actions cannot authorize a playback request", async () => {
   for (const target of ["player-mute-unmute-button", "player-settings-button", "player-fullscreen-button", "player-extra-button", ""]) {
     for (const activation of ["pointerdown", "click", " "]) {

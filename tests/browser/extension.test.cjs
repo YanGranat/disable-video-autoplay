@@ -113,7 +113,7 @@ test("installed extension preserves media and settings contracts in Chromium", {
       await page.waitForFunction(() => !document.getElementById("media").paused);
     });
 
-    await t.test("an icon button, an open shadow player and a synchronous keyboard shortcut can start playback", async () => {
+    await t.test("an icon button, an open shadow player and a keyboard shortcut can play and pause", async () => {
       for (const kind of ["icon", "shadow", "shortcut"]) {
         await prepare();
         await page.evaluate(kind => {
@@ -121,6 +121,8 @@ test("installed extension preserves media and settings contracts in Chromium", {
           const control = document.getElementById("play");
           const owner = media.parentElement;
           window.video = media;
+          const toggle = () => media.paused ? media.play().catch(() => {}) : media.pause();
+          control.onclick = toggle;
           control.id = "toggle";
           if (kind === "shadow") {
             const host = document.createElement("div");
@@ -131,14 +133,72 @@ test("installed extension preserves media and settings contracts in Chromium", {
             control.innerHTML = '<svg width="24" height="24"><rect width="24" height="24"/></svg>';
             control.style.cssText = "position:absolute;top:60px;left:140px";
           } else {
-            document.onkeydown = e => { if (e.key === " ") media.play().catch(() => {}); };
+            document.onkeydown = e => { if (e.key === " ") toggle(); };
           }
         }, kind);
         await page.evaluate(() => window.video.play().catch(() => {}));
         assert.equal(await page.evaluate(() => window.video.paused), true, kind);
-        if (kind === "shortcut") await page.keyboard.press("Space");
-        else await page.locator("#toggle").click();
-        assert.equal(await page.evaluate(() => window.video.paused), false, kind);
+        const activate = () => kind === "shortcut" ? page.keyboard.press("Space") : page.locator("#toggle").click();
+        await activate();
+        await page.waitForFunction(() => !window.video.paused && window.video.currentTime > 0);
+        await activate();
+        await page.waitForTimeout(400);
+        assert.equal(await page.evaluate(() => window.video.paused), true, kind);
+      }
+    });
+
+    await t.test("a user-started preroll hands playback to its content video, not an unrelated overlay", async () => {
+      const bridge = "https://imasdk.googleapis.com/js/core/bridge-test.html";
+      await context.route(bridge, route => route.fulfill({ contentType: "text/html", body: "" }));
+      try {
+        for (const kind of ["plain", "new-source", "new-route", "ambiguous", "still-playing", "preroll"]) {
+          await prepare();
+          await page.evaluate(({ bridge, kind }) => {
+            const media = document.getElementById("media");
+            const player = media.parentElement;
+            player.style.position = "relative";
+            if (kind === "ambiguous") player.append(document.createElement("video"));
+            const layer = document.createElement("div");
+            layer.style.cssText = "position:absolute;inset:0;width:320px;height:180px";
+            const ad = media.cloneNode();
+            ad.id = "preroll";
+            ad.muted = true;
+            ad.controls = false;
+            layer.append(ad);
+            if (kind !== "plain") {
+              const frame = document.createElement("iframe");
+              frame.src = bridge;
+              frame.hidden = true;
+              layer.append(frame);
+            }
+            const slot = document.createElement("div");
+            slot.append(layer);
+            player.append(slot);
+            ad.onclick = () => ad.play().catch(() => {});
+          }, { bridge, kind });
+          await page.waitForFunction(() => document.getElementById("preroll").readyState >= 3);
+          const ad = page.locator("#preroll");
+          await ad.evaluate(video => video.play().catch(() => {}));
+          assert.equal(await ad.evaluate(video => video.paused), true);
+          await ad.click();
+          await page.waitForFunction(() => document.getElementById("preroll").currentTime > 0);
+          await page.evaluate(async kind => {
+            const ad = document.getElementById("preroll");
+            const media = document.getElementById("media");
+            if (kind !== "still-playing") {
+              ad.pause();
+              ad.removeAttribute("src");
+              ad.load();
+            }
+            if (kind === "new-source") media.src = URL.createObjectURL(await (await fetch(media.src)).blob());
+            if (kind === "new-route") history.pushState({}, "", "/next");
+            await media.play().catch(() => {});
+          }, kind);
+          assert.equal(await page.locator("#media").evaluate(video => video.paused), kind !== "preroll", kind);
+          if (kind === "preroll") await page.waitForFunction(() => document.getElementById("media").currentTime > 0);
+        }
+      } finally {
+        await context.unroute(bridge);
       }
     });
 
@@ -432,6 +492,10 @@ test("installed extension preserves media and settings contracts in Chromium", {
     await t.test("Twitch audio controls preserve autoplay blocking and manual pause", async () => {
       const pattern = "https://www.twitch.tv/**";
       await context.route(pattern, route => route.fulfill({ contentType: "text/html", body: `<!doctype html>
+        <div class="video-player">
+          <video id="other" muted></video>
+          <button data-a-target="player-play-pause-button" aria-label="Play"></button>
+        </div>
         <div data-a-target="player-container">
           <video id="media" loop muted style="width:320px;height:180px"></video>
           <button id="play" data-a-target="player-play-pause-button" aria-label="Pause"></button>
@@ -443,6 +507,9 @@ test("installed extension preserves media and settings contracts in Chromium", {
         await page.evaluate(async () => {
           const media = document.getElementById("media");
           const play = document.getElementById("play");
+            const other = document.getElementById("other");
+            other.src = media.src;
+            other.nextElementSibling.onclick = () => other.play();
           window.toggleCount = 0;
           window.playEvents = 0;
           media.onplay = () => window.playEvents++;
@@ -465,6 +532,9 @@ test("installed extension preserves media and settings contracts in Chromium", {
         await page.locator("#play").click();
         await page.waitForFunction(() => document.getElementById("media").currentTime > 0);
         assert.deepEqual(await snapshot(), [false, false, 2, 1]);
+        const other = page.locator("#other");
+        await other.evaluate(video => video.play());
+        assert.equal(await other.evaluate(video => video.paused), true);
         await page.evaluate(() => {
           history.pushState({}, "", "/directory");
           document.getElementById("media").currentTime = 0;
