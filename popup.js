@@ -26,13 +26,21 @@ const settingsView = createSettingsView(renderSettings, recoverSettingsError);
 const load = () => settingsView.load();
 const siteRules = createSiteRulesView({ translate: () => t, reload: load, safeAction });
 
-async function recoverSettingsError(error, source) {
+async function recoverSettingsError(error, source, submittedChannel) {
   try { await load(); } catch { /* Storage may be unavailable, not merely full. */ }
   if (source?.id === "siteLibraryStatus") { siteRules.error(error); return; }
-  if (source?.id === "channelInputError") setStatus("");
-  if (source?.id === "status") setStatus("");
+  if (source?.id === "status") {
+    const key = error?.code === "SETTINGS_ITEM_TOO_LARGE" ? "listFull" : "settingsError";
+    if (submittedChannel && normalizeChannel($("newItem").value) === submittedChannel) {
+      setStatus("");
+      setChannelError(key);
+    } else {
+      setStatus(t(key), { persistent: true });
+      source.setAttribute("data-i18n", key);
+    }
+    return;
+  }
   showSettingsError(t, source);
-  if (error?.code === "SETTINGS_ITEM_TOO_LARGE" && error.settingKey === "allowlist") setChannelError("listFull");
 }
 
 async function renderSettings(data) {
@@ -195,6 +203,8 @@ async function addItem() {
     await load();
     setStatus(t(next === null ? "statusDuplicate" : "statusAdded", decodeURIComponent(resolved)));
     logPopup("allowlist:add", { channel: value });
+  } catch (error) {
+    await recoverSettingsError(error, $("status"), value);
   } finally {
     setChannelPending(false);
   }
@@ -251,6 +261,8 @@ async function addCurrentChannel() {
     await load();
 
     setStatus(t(next === null ? "statusDuplicate" : "statusAllowlisted", decodeURIComponent(value)));
+  } catch (error) {
+    await recoverSettingsError(error, $("status"));
   } finally {
     setChannelPending(false);
   }
@@ -265,12 +277,12 @@ $("applyToTwitch").addEventListener("change", safeAction(saveFlags));
 $("applyToKick").addEventListener("change", safeAction(saveFlags));
 $("applyToOtherSites").addEventListener("change", safeAction(saveFlags));
 $("ignoreMiniplayer").addEventListener("change", safeAction(saveFlags));
-$("addBtn").addEventListener("click", safeAction(addItem, "channelInputError"));
+$("addBtn").addEventListener("click", safeAction(addItem, "status"));
 $("newItem").addEventListener("input", () => setChannelError());
 $("addCurrentBtn").addEventListener("click", safeAction(addCurrentChannel, "status"));
 $("currentSiteBlocking").addEventListener("change", safeAction(changeCurrentSite, "siteLibraryStatus"));
 $("newItem").addEventListener("keydown", (e) => {
-  if (e.key === "Enter") safeAction(addItem, "channelInputError")();
+  if (e.key === "Enter") safeAction(addItem, "status")();
 });
 
 (() => {

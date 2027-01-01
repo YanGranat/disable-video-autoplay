@@ -123,8 +123,8 @@ function createSiteRulesView({ translate, reload, safeAction }) {
       await reload();
       status(t("siteLibraryAdded", site));
     } catch (error) {
-      error.uiAction = "site-add";
-      throw error;
+      try { await reload(); } catch { /* Keep the original write error. */ }
+      showError(error, site);
     } finally { setAdding(false); }
   }
 
@@ -168,8 +168,8 @@ function createSiteRulesView({ translate, reload, safeAction }) {
     });
     if (next === null) return;
     removal = entry;
+    clearValidation();
     await reload();
-    if (removal === entry) status(t("siteLibraryRemoved", site), { persistent: true });
   }
 
   async function undoRemove() {
@@ -187,9 +187,12 @@ function createSiteRulesView({ translate, reload, safeAction }) {
         }
         return Object.fromEntries(entry.keys.map(key => [key, normalizeSiteLibrary([...normalizeSiteLibrary(data[key]), entry.site])]));
       });
-      if (removal === entry) clearUndo();
+      if (removal === entry) {
+        clearUndo();
+        clearValidation();
+      }
       await reload();
-      if (!removal) status(t(next === null ? "siteRuleDuplicate" : "siteLibraryRestored", entry.site));
+      if (!removal && !validation) status(t(next === null ? "siteRuleDuplicate" : "siteLibraryRestored", entry.site));
       if (focused && (document.activeElement === undoButton || document.activeElement === document.body)) {
         const row = Array.from(list.children).find(item => item.getAttribute("data-key") === entry.site);
         (row?.lastElementChild || input).focus();
@@ -214,6 +217,14 @@ function createSiteRulesView({ translate, reload, safeAction }) {
     if (removal) status(t("siteLibraryRemoved", removal.site), { persistent: true });
     else status("");
   }
+
+  function showError(error, submittedSite) {
+    const key = error?.code === "SETTINGS_ITEM_TOO_LARGE" ? "listFull" : "settingsError";
+    if (submittedSite && normalizeSite(input.value) === submittedSite) return invalid(key);
+    validation = { key, args: [] };
+    status(t(key), { persistent: true });
+  }
+
   input.addEventListener("input", clearValidation);
   input.addEventListener("keydown", event => {
     if (event.key !== "Enter") return;
@@ -226,11 +237,6 @@ function createSiteRulesView({ translate, reload, safeAction }) {
   return Object.freeze({
     render,
     setCurrentBlocking: (site, blocked) => setBlocked(site, blocked, true),
-    error(error) {
-      status("");
-      const key = error?.code === "SETTINGS_ITEM_TOO_LARGE" ? "listFull" : "settingsError";
-      if (error?.uiAction === "site-add") invalid(key);
-      else { validation = { key, args: [] }; status(t(key), { persistent: true }); }
-    },
+    error: showError,
   });
 }

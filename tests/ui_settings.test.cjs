@@ -597,6 +597,37 @@ test("a late lookup failure does not invalidate a newer channel draft", async ()
   assert.equal(ui.elements.get("newItem").getAttribute("aria-invalid"), "false");
 });
 
+test("a failed save reports the list limit without invalidating a newer channel draft", async () => {
+  const { entries, next } = fullCollection("allowlist");
+  const ui = await createHarness("popup", { allowlist: entries });
+  await ui.input("newItem", next);
+  const save = ui.click("addBtn");
+  await ui.input("newItem", "@draft");
+  await save;
+  assert.equal(ui.elements.get("newItem").value, "@draft");
+  assert.equal(ui.elements.get("newItem").getAttribute("aria-invalid"), "false");
+  assert.equal(ui.elements.get("channelInputError").hidden, true);
+  assert.match(ui.elements.get("status").textContent, /storage limit/);
+  ui.externalChange("uiLanguage", "fr");
+  await flushMicrotasks();
+  assert.equal(ui.elements.get("status").textContent, vm.runInContext("YTAPStrings.fr.listFull", ui.context));
+});
+
+test("adding the current channel does not attach storage errors to manual input", async () => {
+  const { entries, next } = fullCollection("allowlist");
+  const ui = await createHarness("popup", { allowlist: entries });
+  ui.setTabUrl("https://www.youtube.com/watch?v=example");
+  ui.context.chrome.tabs.sendMessage = async () => ({ channel: next });
+  ui.externalChange("uiLanguage", "en");
+  await flushMicrotasks();
+  await ui.input("newItem", "@draft");
+  await ui.click("addCurrentBtn");
+  assert.equal(ui.elements.get("channelInputError").hidden, true);
+  assert.equal(ui.elements.get("newItem").getAttribute("aria-invalid"), "false");
+  assert.equal(ui.elements.get("newItem").value, "@draft");
+  assert.match(ui.elements.get("status").textContent, /storage limit/);
+});
+
 test("failed channel lookup can be retried and duplicate channels do not claim a new write", async () => {
   const ui = await createHarness("popup", { allowlist: ["/@example"] });
   await ui.input("newItem", "/c/example");
@@ -701,6 +732,24 @@ for (const surface of ["popup", "options"]) {
     assert.equal(ui.elements.get("siteAddBtn").disabled, false);
   });
 
+  test(`${surface} a failed site save does not flag or refocus a newer draft`, async () => {
+    const ui = await createHarness(surface);
+    ui.failWrites();
+    await ui.input("siteInput", "first.example");
+    const save = ui.click("siteAddBtn");
+    await ui.input("siteInput", "second.example");
+    const other = ui.elements.get("enabled");
+    other.focus();
+    await save;
+    assert.equal(ui.elements.get("siteInput").value, "second.example");
+    assert.equal(ui.elements.get("siteInput").getAttribute("aria-invalid"), "false");
+    assert.equal(ui.document.activeElement, other);
+    assert.match(ui.elements.get("siteLibraryStatus").textContent, /could not/);
+    ui.failWrites(false);
+    await ui.click("siteAddBtn");
+    assert.ok(siteRow(ui, "second.example"));
+  });
+
   test(`${surface} undo cannot override a newer opposite rule`, async () => {
     const stored = { siteLibrary: ["video.example"] };
     const ui = await createHarness(surface, stored);
@@ -738,6 +787,15 @@ for (const surface of ["popup", "options"]) {
     ui.externalChange("uiLanguage", "fr");
     await flushMicrotasks();
     assert.equal(ui.elements.get("siteLibraryStatus").textContent, vm.runInContext("YTAPStrings.fr.siteUndoChanged", ui.context));
+    const remove = siteRow(ui, "video.example.com").lastElementChild;
+    await remove.listeners.get("click")[0]({ currentTarget: remove, target: remove });
+    ui.externalChange("uiLanguage", "en");
+    await flushMicrotasks();
+    assert.match(ui.elements.get("siteLibraryStatus").textContent, /video\.example\.com/);
+    await ui.click("siteUndoBtn");
+    ui.externalChange("uiLanguage", "fr");
+    await flushMicrotasks();
+    assert.equal(ui.elements.get("siteLibraryStatus").textContent, "");
   });
 }
 
@@ -804,6 +862,11 @@ for (const [inputId, addId, statusId, key, listId, filterId, undoId] of [
     ui.failWrites(false);
     await ui.click(undoId);
     assert.deepEqual(stored[key], ["alpha.example"]);
+    ui.externalChange("uiLanguage", "de");
+    await flushMicrotasks();
+    assert.equal(ui.elements.get(statusId).textContent, "");
+    ui.externalChange("uiLanguage", "en");
+    await flushMicrotasks();
     await remove();
     ui.externalChange(key, ["sub.alpha.example"]);
     await ui.click(undoId);
